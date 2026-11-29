@@ -209,6 +209,42 @@ async fn single_blob_delivery_bound_counts_the_entire_fetch_envelope() {
     }
 }
 
+/// A blob of about 98 KB once made the padded fetch answer exceed what the
+/// outer relay forwards, so every fetch of that mailbox failed and the
+/// client never learned the blob's id to ack it (vauchi/private#945). The
+/// relay refuses it on send instead, and the mailbox stays usable.
+// @internal
+#[tokio::test]
+async fn a_98000_byte_blob_fits_the_encapsulated_fetch_answer_or_is_refused() {
+    use common::http_helpers::send_ohttp_action;
+    use serde_json::json;
+
+    let state = create_test_state_with_ohttp();
+    let storage = state.storage.clone();
+    let token = "a".repeat(64);
+    let app = create_v2_router(state);
+    let key = ohttp_key_bytes(&app).await;
+    // 98 000 zero bytes in base64: 32 666 full groups and one of two bytes.
+    let blob_of_98000_bytes = format!("{}AAA=", "A".repeat(32_666 * 4));
+
+    let answer = send_ohttp_action(
+        &app,
+        &key,
+        "send",
+        json!({"recipient_id": token, "ciphertext": blob_of_98000_bytes}),
+    )
+    .await;
+
+    assert_eq!(
+        (answer["status"].as_str(), answer["error"].as_str()),
+        (
+            Some("error"),
+            Some("ciphertext exceeds fetch delivery limit")
+        )
+    );
+    assert_eq!(storage.blob_count_for(&token), 0);
+}
+
 // @internal
 #[tokio::test]
 async fn escaped_hints_cannot_expand_a_fetch_past_its_wire_budget() {
