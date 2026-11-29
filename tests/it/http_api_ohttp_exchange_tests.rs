@@ -212,3 +212,46 @@ async fn fresh_codes_are_still_stopped_by_the_ceiling() {
 
     assert_eq!(refused, [false, false, true]);
 }
+
+/// The relay never learns a client's address: the outer hop removes it,
+/// and limits clients per address (IPv6 per /64, ohttp-relay's test of
+/// the same name). So an address a request claims for itself must open no
+/// bucket of its own here (vauchi/private#945).
+// @internal
+#[tokio::test]
+async fn ipv6_rate_limit_is_per_64() {
+    use tower::ServiceExt;
+    let (app, key) = relay_limited_to(100, 2).await;
+    let mut refused = Vec::new();
+    for claimed_address in ["2001:db8:1:2::1", "2001:db8:1:2::2", "2001:db8:9:9::1"] {
+        let inner = serde_json::json!({
+            "version": 2,
+            "action": "exchange_offer",
+            "payload": "YQ==",
+            "expires_secs": 300,
+        });
+        let (request, answer_key) = common::ohttp_helpers::ohttp_encrypt(&key, &inner);
+        let response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("POST")
+                    .uri("/v2/ohttp")
+                    .header("content-type", "message/ohttp-req")
+                    .header("x-forwarded-for", claimed_address)
+                    .header("forwarded", format!("for=\"[{claimed_address}]\""))
+                    .header("x-real-ip", claimed_address)
+                    .body(axum::body::Body::from(request))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let body = axum::body::to_bytes(response.into_body(), 256 * 1024)
+            .await
+            .unwrap();
+        let answer = common::ohttp_helpers::ohttp_decrypt(answer_key, &body);
+        refused.push(refused_for_rate(&answer));
+    }
+
+    assert_eq!(refused, [false, false, true]);
+}
