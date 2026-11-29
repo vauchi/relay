@@ -85,6 +85,17 @@ impl StoredBlob {
     }
 }
 
+/// What a fetch needs to know about a stored blob to place it on a page:
+/// everything but its data, whose size it carries instead.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlobHeader {
+    pub id: String,
+    pub data_len: usize,
+    pub created_at_secs: u64,
+    /// As [`StoredBlob::origin_hint`].
+    pub origin_hint: Option<String>,
+}
+
 pub use crate::storage_error::StorageWriteError;
 
 /// Trait for blob storage backends.
@@ -96,13 +107,18 @@ pub trait BlobStore: Send + Sync {
     /// Retrieves all pending blobs for a recipient (without removing them).
     fn peek(&self, recipient_id: &str) -> Vec<StoredBlob>;
 
-    /// Retrieves all stored blobs matching any of the given recipient tokens.
+    /// The header of every stored blob matching any of the given recipient
+    /// tokens, oldest first, without its data: mailboxes hold up to their
+    /// quota each, and a fetch returns one page (vauchi/private#945).
     ///
-    /// Returns `(token, blob)` pairs. The token is the registered mailbox
+    /// Returns `(token, header)` pairs. The token is the registered mailbox
     /// token the blob arrived for; clients use it to attribute blobs back
     /// to a specific contact in O(1) without exposing anything new to the
     /// relay (the relay already has the token; the recipient computed it).
-    fn peek_many(&self, tokens: &[&str]) -> Vec<(String, StoredBlob)>;
+    fn peek_many_headers(&self, tokens: &[&str]) -> Vec<(String, BlobHeader)>;
+
+    /// The data of one stored blob, or `None` once it is gone.
+    fn blob_data(&self, blob_id: &str) -> Option<Vec<u8>>;
 
     /// Retrieves and removes all pending blobs for a recipient.
     fn take(&self, recipient_id: &str) -> Vec<StoredBlob>;
@@ -283,36 +299,45 @@ impl BlobStore for SqliteBlobStore {
     }
 
     // TODO(PFC): manual IN (...) SQL construction — see 2026-07-06-relay-pfc-violations R20
-    fn peek_many(&self, tokens: &[&str]) -> Vec<(String, StoredBlob)> {
+    fn peek_many_headers(&self, tokens: &[&str]) -> Vec<(String, BlobHeader)> {
         if tokens.is_empty() {
             return Vec::new();
         }
         let conn = self.conn.lock();
         let placeholders: String = tokens.iter().map(|_| "?").collect::<Vec<_>>().join(",");
         let sql = format!(
-            "SELECT id, data, created_at_secs, hop_count, recipient_id, origin_hint FROM blobs WHERE recipient_id IN ({}) ORDER BY created_at_secs ASC",
+            "SELECT id, length(data), created_at_secs, recipient_id, origin_hint FROM blobs WHERE recipient_id IN ({}) ORDER BY created_at_secs ASC",
             placeholders
         );
-        let mut stmt = conn.prepare(&sql).expect("peek_many SQL must be valid");
+        let mut stmt = conn
+            .prepare(&sql)
+            .expect("peek_many_headers SQL must be valid");
         let params: Vec<&dyn rusqlite::types::ToSql> = tokens
             .iter()
             .map(|t| t as &dyn rusqlite::types::ToSql)
             .collect();
         stmt.query_map(rusqlite::params_from_iter(params), |row| {
             Ok((
-                row.get::<_, String>(4)?,
-                StoredBlob {
+                row.get::<_, String>(3)?,
+                BlobHeader {
                     id: row.get(0)?,
-                    data: row.get(1)?,
+                    data_len: row.get::<_, i64>(1)? as usize,
                     created_at_secs: row.get::<_, i64>(2)? as u64,
-                    hop_count: row.get::<_, i64>(3)? as u8,
-                    origin_hint: row.get(5)?,
+                    origin_hint: row.get(4)?,
                 },
             ))
         })
-        .expect("peek_many query must succeed")
+        .expect("peek_many_headers query must succeed")
         .filter_map(|r| r.ok())
         .collect()
+    }
+
+    fn blob_data(&self, blob_id: &str) -> Option<Vec<u8>> {
+        let conn = self.conn.lock();
+        conn.query_row("SELECT data FROM blobs WHERE id = ?1", [blob_id], |row| {
+            row.get(0)
+        })
+        .ok()
     }
 
     fn take(&self, recipient_id: &str) -> Vec<StoredBlob> {
@@ -612,7 +637,7 @@ mod tests {
             store.peek("recipient-hint")[0].origin_hint.as_ref(),
             Some(&hint)
         );
-        let many = store.peek_many(&["recipient-hint"]);
+        let many = store.peek_many_headers(&["recipient-hint"]);
         assert_eq!(many[0].1.origin_hint.as_ref(), Some(&hint));
         assert_eq!(
             store.take("recipient-hint")[0].origin_hint.as_ref(),
@@ -1055,7 +1080,7 @@ mod tests {
         store.store("token_b", b2).unwrap();
         store.store("token_c", b3).unwrap();
 
-        let results = store.peek_many(&["token_a", "token_c"]);
+        let results = store.peek_many_headers(&["token_a", "token_c"]);
         assert_eq!(results.len(), 2);
         let ids: Vec<&str> = results.iter().map(|(_, b)| b.id.as_str()).collect();
         assert!(ids.contains(&id1.as_str()));
@@ -1085,7 +1110,7 @@ mod tests {
             .unwrap();
         store.store("bob_token", StoredBlob::new(vec![3])).unwrap();
 
-        let results = store.peek_many(&["alice_token", "bob_token"]);
+        let results = store.peek_many_headers(&["alice_token", "bob_token"]);
         assert_eq!(results.len(), 3);
         let alice_count = results.iter().filter(|(t, _)| t == "alice_token").count();
         let bob_count = results.iter().filter(|(t, _)| t == "bob_token").count();
@@ -1100,7 +1125,7 @@ mod tests {
             .store("token_a", StoredBlob::new(vec![1, 2, 3]))
             .unwrap();
 
-        let results = store.peek_many(&[]);
+        let results = store.peek_many_headers(&[]);
         assert!(results.is_empty());
     }
 
@@ -1111,7 +1136,7 @@ mod tests {
             .store("token_a", StoredBlob::new(vec![1, 2, 3]))
             .unwrap();
 
-        let results = store.peek_many(&["nonexistent"]);
+        let results = store.peek_many_headers(&["nonexistent"]);
         assert!(results.is_empty());
     }
 
@@ -1122,7 +1147,7 @@ mod tests {
         store.store("token_a", StoredBlob::new(vec![2])).unwrap();
         store.store("token_b", StoredBlob::new(vec![3])).unwrap();
 
-        let results = store.peek_many(&["token_a"]);
+        let results = store.peek_many_headers(&["token_a"]);
         assert_eq!(results.len(), 2);
     }
 
@@ -1131,9 +1156,9 @@ mod tests {
         let store = SqliteBlobStore::in_memory().unwrap();
         store.store("token_a", StoredBlob::new(vec![1])).unwrap();
 
-        let first = store.peek_many(&["token_a"]);
+        let first = store.peek_many_headers(&["token_a"]);
         assert_eq!(first.len(), 1);
-        let second = store.peek_many(&["token_a"]);
+        let second = store.peek_many_headers(&["token_a"]);
         assert_eq!(second.len(), 1);
     }
 

@@ -14,23 +14,20 @@ use std::time::Duration;
 use crate::common;
 use common::http_helpers::{create_test_state, post_json};
 use vauchi_relay::http_api::create_v2_router;
-use vauchi_relay::storage::{BlobStore, SqliteBlobStore, StorageWriteError, StoredBlob};
+use vauchi_relay::storage::{
+    BlobHeader, BlobStore, SqliteBlobStore, StorageWriteError, StoredBlob,
+};
 
 const KIB: usize = 1024;
 const ONE_FETCH_PAGE: usize = 96 * KIB;
 
-/// A blob store that counts the blob data bytes it hands out.
+/// A blob store that counts the blob data bytes it hands out, and can lose
+/// one blob between the header read and the data read, as an ack or the
+/// expiry sweep from another request would.
 struct CountingStore {
     inner: SqliteBlobStore,
     data_bytes_read: AtomicUsize,
-}
-
-impl CountingStore {
-    fn counted(&self, blobs: Vec<(String, StoredBlob)>) -> Vec<(String, StoredBlob)> {
-        let bytes: usize = blobs.iter().map(|(_, blob)| blob.data.len()).sum();
-        self.data_bytes_read.fetch_add(bytes, Ordering::SeqCst);
-        blobs
-    }
+    gone_before_its_data_is_read: Option<String>,
 }
 
 impl BlobStore for CountingStore {
@@ -40,8 +37,17 @@ impl BlobStore for CountingStore {
     fn peek(&self, recipient_id: &str) -> Vec<StoredBlob> {
         self.inner.peek(recipient_id)
     }
-    fn peek_many(&self, tokens: &[&str]) -> Vec<(String, StoredBlob)> {
-        self.counted(self.inner.peek_many(tokens))
+    fn peek_many_headers(&self, tokens: &[&str]) -> Vec<(String, BlobHeader)> {
+        self.inner.peek_many_headers(tokens)
+    }
+    fn blob_data(&self, blob_id: &str) -> Option<Vec<u8>> {
+        if self.gone_before_its_data_is_read.as_deref() == Some(blob_id) {
+            self.inner.remove_blob(blob_id);
+        }
+        let data = self.inner.blob_data(blob_id);
+        let bytes = data.as_ref().map_or(0, Vec::len);
+        self.data_bytes_read.fetch_add(bytes, Ordering::SeqCst);
+        data
     }
     fn take(&self, recipient_id: &str) -> Vec<StoredBlob> {
         self.inner.take(recipient_id)
@@ -99,6 +105,7 @@ async fn one_fetch(mailboxes: usize, blobs_per_mailbox: usize, blob_bytes: usize
     let store = Arc::new(CountingStore {
         inner: SqliteBlobStore::in_memory().unwrap(),
         data_bytes_read: AtomicUsize::new(0),
+        gone_before_its_data_is_read: None,
     });
     let tokens: Vec<String> = (0..mailboxes).map(|i| format!("{i:064x}")).collect();
     for token in &tokens {
@@ -155,5 +162,48 @@ async fn a_fetch_that_returns_everything_reads_exactly_what_it_returns() {
     assert_eq!(
         (fetch.blobs_returned, fetch.truncated, fetch.data_bytes_read),
         (6, false, 6000)
+    );
+}
+
+// @internal
+#[tokio::test]
+async fn a_blob_gone_before_its_data_is_read_is_left_out_of_the_page() {
+    let staying = StoredBlob::new(vec![1; 10]);
+    let leaving = StoredBlob::new(vec![2; 10]);
+    let (staying_id, leaving_id) = (staying.id.clone(), leaving.id.clone());
+    let token = "a".repeat(64);
+    let store = Arc::new(CountingStore {
+        inner: SqliteBlobStore::in_memory().unwrap(),
+        data_bytes_read: AtomicUsize::new(0),
+        gone_before_its_data_is_read: Some(leaving_id),
+    });
+    store.store(&token, staying).unwrap();
+    store.store(&token, leaving).unwrap();
+    let mut state = create_test_state();
+    state.storage = store.clone();
+    let app = create_v2_router(state);
+
+    let response = post_json(
+        &app,
+        "/v2/fetch",
+        &serde_json::json!({ "mailbox_tokens": [token] }),
+    )
+    .await;
+    let body: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(response.into_body(), 64 * KIB)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+
+    let returned: Vec<&str> = body["blobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|blob| blob["blob_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        (returned, &body["truncated"]),
+        (vec![staying_id.as_str()], &serde_json::json!(false))
     );
 }

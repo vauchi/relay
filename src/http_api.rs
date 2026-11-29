@@ -39,7 +39,7 @@ use crate::metrics::RelayMetrics;
 use crate::ohttp_gateway::OhttpGateway;
 use crate::rate_limit::RateLimiter;
 use crate::recovery_storage::RecoveryProofStore;
-use crate::storage::{BlobStore, StoredBlob};
+use crate::storage::{BlobHeader, BlobStore, StoredBlob};
 use crate::version_policy::{VersionEnforcement, VersionPolicyState};
 
 /// Per-recipient quota limits for v2 API.
@@ -1014,8 +1014,10 @@ fn handle_fetch_logic(state: &HttpApiState, req: V2FetchRequest) -> ApiResult {
         return ApiResult::bad_request("mailbox_tokens must contain 1-100 entries");
     }
     let token_refs: Vec<&str> = req.mailbox_tokens.iter().map(String::as_str).collect();
-    let blobs = state.storage.peek_many(&token_refs);
-    let mut blob_data: Vec<serde_json::Value> = Vec::new();
+    // Headers first: the page is chosen from sizes alone, and only its
+    // blobs are then read (vauchi/private#945).
+    let headers = state.storage.peek_many_headers(&token_refs);
+    let mut on_the_page = Vec::new();
     let mut used_bytes = fetch_response_json(Vec::new(), false)
         .to_string()
         .len()
@@ -1026,12 +1028,11 @@ fn handle_fetch_logic(state: &HttpApiState, req: V2FetchRequest) -> ApiResult {
     let mut undeliverable_details = Vec::new();
     let now = (state.unix_clock)();
     let ttl = state.blob_ttl.as_secs();
-    for (token, blob) in blobs.iter().filter(|(_, blob)| {
+    for (token, blob) in headers.iter().filter(|(_, blob)| {
         now.checked_sub(blob.created_at_secs)
             .is_none_or(|age| age < ttl)
     }) {
-        let entry = fetch_blob_json(token, blob);
-        let entry_bytes = entry.to_string().len();
+        let entry_bytes = fetch_entry_bytes(token, blob);
         if empty_page_bytes.saturating_add(entry_bytes) > MAX_PADDED_FETCH_BYTES {
             undeliverable_count += 1;
             if undeliverable_details.len() < MAX_UNDELIVERABLE_DETAILS {
@@ -1046,7 +1047,7 @@ fn handle_fetch_logic(state: &HttpApiState, req: V2FetchRequest) -> ApiResult {
         if truncated {
             continue;
         }
-        let separator_bytes = usize::from(!blob_data.is_empty());
+        let separator_bytes = usize::from(!on_the_page.is_empty());
         let next_bytes = used_bytes
             .saturating_add(entry_bytes)
             .saturating_add(separator_bytes);
@@ -1055,8 +1056,22 @@ fn handle_fetch_logic(state: &HttpApiState, req: V2FetchRequest) -> ApiResult {
             continue;
         }
         used_bytes = next_bytes;
-        blob_data.push(entry);
+        on_the_page.push((token, blob));
     }
+    // A blob acked or expired since its header was read is left out.
+    let blob_data: Vec<serde_json::Value> = on_the_page
+        .into_iter()
+        .filter_map(|(token, blob)| {
+            let data = state.storage.blob_data(&blob.id)?;
+            Some(fetch_entry_json(
+                token,
+                &blob.id,
+                blob.created_at_secs,
+                &blob.origin_hint,
+                &data,
+            ))
+        })
+        .collect();
     let mut response = fetch_response_json(blob_data, truncated);
     if undeliverable_count > 0 {
         add_undeliverable_details(&mut response, undeliverable_count, undeliverable_details);
@@ -1097,13 +1112,46 @@ fn add_undeliverable_details(
 }
 
 fn fetch_blob_json(token: &str, blob: &StoredBlob) -> serde_json::Value {
+    fetch_entry_json(
+        token,
+        &blob.id,
+        blob.created_at_secs,
+        &blob.origin_hint,
+        &blob.data,
+    )
+}
+
+fn fetch_entry_json(
+    token: &str,
+    blob_id: &str,
+    created_at_secs: u64,
+    origin_hint: &Option<String>,
+    data: &[u8],
+) -> serde_json::Value {
     serde_json::json!({
-        "blob_id": blob.id,
-        "ciphertext": base64::engine::general_purpose::STANDARD.encode(&blob.data),
-        "created_at": blob.created_at_secs,
+        "blob_id": blob_id,
+        "ciphertext": base64::engine::general_purpose::STANDARD.encode(data),
+        "created_at": created_at_secs,
         "mailbox_token": token,
-        "origin_hint": blob.origin_hint,
+        "origin_hint": origin_hint,
     })
+}
+
+/// The serialized length of a blob's fetch entry, from its header alone:
+/// the entry with no data, plus what padded base64 makes of `data_len`
+/// bytes, which needs no JSON escaping.
+fn fetch_entry_bytes(token: &str, blob: &BlobHeader) -> usize {
+    let without_data = fetch_entry_json(
+        token,
+        &blob.id,
+        blob.created_at_secs,
+        &blob.origin_hint,
+        &[],
+    );
+    without_data
+        .to_string()
+        .len()
+        .saturating_add(blob.data_len.div_ceil(3).saturating_mul(4))
 }
 
 fn fetch_response_json(blobs: Vec<serde_json::Value>, truncated: bool) -> serde_json::Value {
