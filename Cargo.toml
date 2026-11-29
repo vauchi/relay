@@ -72,9 +72,9 @@ zeroize = "1.8"
 
 # OHTTP gateway (RFC 9458) — pure Rust, no NSS
 # Client API is only needed for tests; dev-dependency adds the client feature.
-ohttp = { version = "0.7", default-features = false, features = ["server", "rust-hpke"] }
+ohttp = { version = "0.8", default-features = false, features = ["server", "rust-hpke"] }
 # Signs each window's OHTTP KeyConfig with the gateway's intermediate key (#288).
-ed25519-dalek = "2.1"
+ed25519-dalek = "3.0"
 # SHA-256 of a backup anchor: the commitment a rollover is checked against
 # (#288, decision 0.13). Already in the tree; audited via imports.
 sha2 = "0.10"
@@ -84,7 +84,7 @@ sha2 = "0.10"
 # feature — NOT `zeroize`. Without this, OHTTP private key bytes linger in
 # freed memory after key rotation. Cargo feature unification activates
 # ZeroizeOnDrop for all StaticSecret instances in the dependency graph.
-x25519-dalek = { version = "2", default-features = false, features = ["zeroize"] }
+x25519-dalek = { version = "3", default-features = false, features = ["zeroize"] }
 
 # Non-poisoning Mutex/RwLock (prevents panic cascading from poisoned locks)
 parking_lot = "0.12"
@@ -113,7 +113,7 @@ tokio = { version = "1", features = ["test-util"] }
 # Certificate generation for tests — use aws_lc_rs to reuse the production crypto provider
 rcgen = { version = "0.14.7", default-features = false, features = ["aws_lc_rs", "pem"] }
 # OHTTP client API used only by unit tests
-ohttp = { version = "0.7", default-features = false, features = ["client", "rust-hpke"] }
+ohttp = { version = "0.8", default-features = false, features = ["client", "rust-hpke"] }
 proptest = "1"
 rstest = "0.26"
 criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }

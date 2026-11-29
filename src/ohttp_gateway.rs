@@ -853,26 +853,18 @@ mod tests {
         assert_eq!(config_2[0], 2, "second rotation key_id should be 2");
     }
 
-    /// Verify that `x25519_dalek::StaticSecret` implements `Zeroize`, which
-    /// confirms the `zeroize` feature is enabled via Cargo feature unification.
-    /// Without this feature, OHTTP private keys would linger in freed memory.
+    /// `x25519_dalek::StaticSecret` wipes itself on drop only with the
+    /// crate's `zeroize` feature, which this crate turns on for the whole
+    /// dependency graph. Without it, OHTTP private keys would linger in
+    /// freed memory. x25519-dalek 3 offers the drop guarantee and no
+    /// `zeroize()` method to call (vauchi/private#1428).
     // @scenario: ohttp_gateway :: x25519 private key is zeroizable
     #[test]
     fn test_x25519_private_key_implements_zeroize() {
-        use zeroize::Zeroize;
+        fn assert_zeroize_on_drop<T: zeroize::ZeroizeOnDrop>() {}
 
-        // Construct a StaticSecret and verify Zeroize is callable.
-        // This is a compile-time + runtime check that the feature flag is active.
-        let mut secret = x25519_dalek::StaticSecret::random_from_rng(rand::rngs::OsRng);
-        let bytes_before = secret.to_bytes();
-        assert_ne!(bytes_before, [0u8; 32], "secret must be non-zero");
-
-        secret.zeroize();
-        let bytes_after = secret.to_bytes();
-        assert_eq!(
-            bytes_after, [0u8; 32],
-            "StaticSecret must be zeroed after zeroize() — \
-             x25519-dalek `zeroize` feature must be enabled"
-        );
+        // allow(zero_assertions): the assertion is the trait bound; without
+        // the feature this does not compile.
+        assert_zeroize_on_drop::<x25519_dalek::StaticSecret>();
     }
 }

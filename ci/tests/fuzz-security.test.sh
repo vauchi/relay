@@ -24,11 +24,6 @@ printf '%s\n' "$job" | grep -q '^  allow_failure: false$' \
     || fail "nightly fuzz crashes do not block the scheduled pipeline"
 printf '%s\n' "$job" | grep -q "cargo +nightly fuzz coverage \"\$t\"" \
     || fail "nightly fuzzing does not measure corpus coverage"
-# Drop this with the deny.toml exception, once the lockfile holds 5.1.
-if grep -q 'RUSTSEC-2026-0620' "$ROOT/deny.toml"; then
-    printf '%s\n' "$job" | grep -q 'cfg curve25519_dalek_backend=\\"serial\\"' \
-        || fail "nightly fuzzing runs curve25519-dalek's AVX-512 backend while RUSTSEC-2026-0620 is excepted (private#1428)"
-fi
 printf '%s\n' "$job" | grep -q "\"\$LLVM_COV\" report" \
     || fail "nightly fuzzing does not summarize coverage"
 printf '%s\n' "$job" | grep -q 'fuzz/coverage/' \

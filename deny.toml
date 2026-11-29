@@ -21,8 +21,6 @@ ignore = [
     # rustls-pemfile is unmaintained — transitive via tungstenite/rustls-native-certs.
     # No fix available until tungstenite updates. Tracked upstream.
     "RUSTSEC-2025-0134",
-    # Owner-confirmed 2026-11-29 (ADR-086 decision 4), with core's entry.
-    { id = "RUSTSEC-2026-0620", reason = "issue=vauchi/private#1428; owner=maintainer; class=vulnerability; introduced=2026-11-29; review-by=2026-12-29; exit=the lockfile holds curve25519-dalek 5.1 or later (ed25519-dalek 3, x25519-dalek 3, ohttp 0.8); curve25519-dalek 4.1.3 compiles its AVX-512 backend only under a nightly rustc (build.rs, cfg nightly); the relay image builds under the pinned 1.93.1. The nightly fuzz job on the x86_64 runner did run it and is forced to the serial backend" },
 ]
 
 [licenses]
