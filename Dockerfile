@@ -58,10 +58,10 @@ RUN set -eux; \
 # Runtime stage — distroless glibc without unused OpenSSL libraries.
 # Pinned by digest so a re-pointed `latest` tag cannot change what ships
 # (same pin as ohttp-relay). The digest is the multi-arch index `latest`
-# pointed at on 2026-11-15; it must be bumped to pick up base-OS security
+# pointed at on 2026-11-29; it must be bumped to pick up base-OS security
 # patches (glibc, zlib, …) — vauchi/private#478.
 # pin-tracks: gcr.io/distroless/base-nossl-debian13:latest
-FROM gcr.io/distroless/base-nossl-debian13@sha256:3a2dbf10c2fdafe5865e2b03a4a3b9b23f2e280229a81730415379b76dc70592
+FROM gcr.io/distroless/base-nossl-debian13@sha256:f21fdfe4ede467d9ea8a6caaec1f8381ea4502243a3e8bb1c43df80c6fbaaeae
 
 # Rust binaries still need libgcc_s for panic unwinding; base-nossl omits it.
 # Staged arch-agnostically in the builder above (see the /staging copy).
