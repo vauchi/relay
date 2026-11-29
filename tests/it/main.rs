@@ -21,6 +21,7 @@ mod federation_handshake_tests;
 mod federation_http_tests;
 mod federation_offload_core_tests;
 mod federation_two_process_e2e;
+mod fetch_memory_bound_tests;
 mod http_api_exchange_tests;
 mod http_api_gateway_listener_tests;
 mod http_api_guardian_tests;
