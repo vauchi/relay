@@ -2,25 +2,19 @@
 # cargo-vet imports lock
 
 [[publisher.aead]]
-version = "0.5.2"
-when = "2023-04-02"
-user-id = 267
-user-login = "tarcieri"
-user-name = "Tony Arcieri"
+version = "0.6.1"
+when = "2026-06-17"
+trusted-publisher = "github:RustCrypto/traits"
 
 [[publisher.aes]]
-version = "0.8.4"
-when = "2024-02-13"
-user-id = 267
-user-login = "tarcieri"
-user-name = "Tony Arcieri"
+version = "0.9.4"
+when = "2026-11-02"
+trusted-publisher = "github:RustCrypto/block-ciphers"
 
 [[publisher.aes-gcm]]
-version = "0.10.3"
-when = "2023-09-21"
-user-id = 267
-user-login = "tarcieri"
-user-name = "Tony Arcieri"
+version = "0.11.1"
+when = "2026-08-21"
+trusted-publisher = "github:RustCrypto/AEADs"
 
 [[publisher.anstyle]]
 version = "1.0.14"
@@ -36,6 +30,13 @@ user-id = 3618
 user-login = "dtolnay"
 user-name = "David Tolnay"
 
+[[publisher.autocfg]]
+version = "1.5.1"
+when = "2026-05-22"
+user-id = 539
+user-login = "cuviper"
+user-name = "Josh Stone"
+
 [[publisher.aws-lc-rs]]
 version = "1.18.0"
 when = "2026-08-07"
@@ -50,12 +51,17 @@ user-id = 156764
 user-login = "justsmth"
 user-name = "Justin W Smith"
 
-[[publisher.base64ct]]
-version = "1.8.3"
-when = "2026-01-12"
+[[publisher.base16ct]]
+version = "1.0.0"
+when = "2026-01-03"
 user-id = 267
 user-login = "tarcieri"
 user-name = "Tony Arcieri"
+
+[[publisher.block-buffer]]
+version = "0.12.1"
+when = "2026-06-11"
+trusted-publisher = "github:RustCrypto/utils"
 
 [[publisher.bumpalo]]
 version = "3.20.3"
@@ -76,19 +82,17 @@ version = "1.4.2"
 when = "2026-08-08"
 trusted-publisher = "github:rust-lang/cc-rs"
 
-[[publisher.chacha20]]
-version = "0.9.1"
-when = "2023-04-01"
+[[publisher.chacha20poly1305]]
+version = "0.11.0"
+when = "2026-06-28"
 user-id = 267
 user-login = "tarcieri"
 user-name = "Tony Arcieri"
 
-[[publisher.chacha20poly1305]]
-version = "0.10.1"
-when = "2022-08-10"
-user-id = 267
-user-login = "tarcieri"
-user-name = "Tony Arcieri"
+[[publisher.cipher]]
+version = "0.5.2"
+when = "2026-05-19"
+trusted-publisher = "github:RustCrypto/traits"
 
 [[publisher.clap]]
 version = "4.6.6"
@@ -117,6 +121,21 @@ when = "2026-03-26"
 user-id = 55123
 user-login = "rust-lang-owner"
 
+[[publisher.cmov]]
+version = "0.5.4"
+when = "2026-05-28"
+trusted-publisher = "github:RustCrypto/utils"
+
+[[publisher.const-oid]]
+version = "0.10.3"
+when = "2026-11-10"
+trusted-publisher = "github:RustCrypto/formats"
+
+[[publisher.cpubits]]
+version = "0.1.1"
+when = "2026-04-28"
+trusted-publisher = "github:RustCrypto/utils"
+
 [[publisher.cpufeatures]]
 version = "0.2.17"
 when = "2025-01-25"
@@ -124,9 +143,29 @@ user-id = 267
 user-login = "tarcieri"
 user-name = "Tony Arcieri"
 
+[[publisher.crypto-bigint]]
+version = "0.7.11"
+when = "2026-11-08"
+trusted-publisher = "github:RustCrypto/crypto-bigint"
+
+[[publisher.crypto-common]]
+version = "0.2.2"
+when = "2026-05-19"
+trusted-publisher = "github:RustCrypto/traits"
+
+[[publisher.ctr]]
+version = "0.10.1"
+when = "2026-05-20"
+trusted-publisher = "github:RustCrypto/block-modes"
+
+[[publisher.ctutils]]
+version = "0.4.8"
+when = "2026-11-02"
+trusted-publisher = "github:RustCrypto/utils"
+
 [[publisher.curve25519-dalek]]
-version = "4.1.3"
-when = "2024-06-18"
+version = "5.1.0"
+when = "2026-11-29"
 user-id = 6979
 user-login = "rozbb"
 user-name = "Michael Rosenberg"
@@ -138,6 +177,11 @@ user-id = 6979
 user-login = "rozbb"
 user-name = "Michael Rosenberg"
 
+[[publisher.der]]
+version = "0.8.3"
+when = "2026-10-25"
+trusted-publisher = "github:RustCrypto/formats"
+
 [[publisher.digest]]
 version = "0.10.7"
 when = "2023-05-19"
@@ -145,19 +189,34 @@ user-id = 267
 user-login = "tarcieri"
 user-name = "Tony Arcieri"
 
+[[publisher.digest]]
+version = "0.11.3"
+when = "2026-05-03"
+trusted-publisher = "github:RustCrypto/traits"
+
 [[publisher.ed25519]]
-version = "2.2.3"
-when = "2023-10-15"
-user-id = 267
-user-login = "tarcieri"
-user-name = "Tony Arcieri"
+version = "3.0.0"
+when = "2026-05-03"
+trusted-publisher = "github:RustCrypto/signatures"
 
 [[publisher.ed25519-dalek]]
-version = "2.2.0"
-when = "2025-07-09"
+version = "3.0.0"
+when = "2026-07-06"
 user-id = 6979
 user-login = "rozbb"
 user-name = "Michael Rosenberg"
+
+[[publisher.elliptic-curve]]
+version = "0.14.3"
+when = "2026-10-25"
+trusted-publisher = "github:RustCrypto/traits"
+
+[[publisher.ff]]
+version = "0.14.0"
+when = "2026-05-30"
+user-id = 1244
+user-login = "ebfull"
+user-name = "Sean Bowe"
 
 [[publisher.flate2]]
 version = "1.1.10"
@@ -167,11 +226,16 @@ user-login = "Byron"
 user-name = "Sebastian Thiel"
 
 [[publisher.ghash]]
-version = "0.5.1"
-when = "2024-03-03"
-user-id = 267
-user-login = "tarcieri"
-user-name = "Tony Arcieri"
+version = "0.6.0"
+when = "2026-02-28"
+trusted-publisher = "github:RustCrypto/universal-hashes"
+
+[[publisher.group]]
+version = "0.14.0"
+when = "2026-06-01"
+user-id = 1244
+user-login = "ebfull"
+user-name = "Sean Bowe"
 
 [[publisher.hashbrown]]
 version = "0.17.1"
@@ -179,12 +243,39 @@ when = "2026-05-09"
 user-id = 55123
 user-login = "rust-lang-owner"
 
+[[publisher.hkdf]]
+version = "0.13.0"
+when = "2026-03-30"
+trusted-publisher = "github:RustCrypto/KDFs"
+
+[[publisher.hmac]]
+version = "0.13.0"
+when = "2026-03-29"
+trusted-publisher = "github:RustCrypto/MACs"
+
+[[publisher.hpke]]
+version = "0.14.1"
+when = "2026-09-06"
+user-id = 6979
+user-login = "rozbb"
+user-name = "Michael Rosenberg"
+
+[[publisher.hybrid-array]]
+version = "0.4.15"
+when = "2026-09-08"
+trusted-publisher = "github:RustCrypto/hybrid-array"
+
 [[publisher.indexmap]]
 version = "2.14.0"
 when = "2026-04-09"
 user-id = 539
 user-login = "cuviper"
 user-name = "Josh Stone"
+
+[[publisher.inout]]
+version = "0.2.6"
+when = "2026-11-07"
+trusted-publisher = "github:RustCrypto/utils"
 
 [[publisher.is-terminal]]
 version = "0.4.17"
@@ -205,6 +296,16 @@ version = "0.1.35"
 when = "2026-07-06"
 user-id = 55123
 user-login = "rust-lang-owner"
+
+[[publisher.keccak]]
+version = "0.2.2"
+when = "2026-08-21"
+trusted-publisher = "github:RustCrypto/sponges"
+
+[[publisher.kem]]
+version = "0.3.0"
+when = "2026-04-03"
+trusted-publisher = "github:RustCrypto/traits"
 
 [[publisher.libc]]
 version = "0.2.189"
@@ -233,6 +334,16 @@ user-id = 6025
 user-login = "Thomasdezeeuw"
 user-name = "Thomas de Zeeuw"
 
+[[publisher.ml-kem]]
+version = "0.3.4"
+when = "2026-10-31"
+trusted-publisher = "github:RustCrypto/KEMs"
+
+[[publisher.module-lattice]]
+version = "0.2.4"
+when = "2026-10-31"
+trusted-publisher = "github:RustCrypto/KEMs"
+
 [[publisher.num-bigint]]
 version = "0.4.8"
 when = "2026-07-05"
@@ -241,11 +352,26 @@ user-login = "cuviper"
 user-name = "Josh Stone"
 
 [[publisher.ohttp]]
-version = "0.7.2"
-when = "2025-12-11"
+version = "0.8.0"
+when = "2026-07-15"
 user-id = 128763
 user-login = "martinthomson"
 user-name = "Martin Thomson"
+
+[[publisher.p256]]
+version = "0.14.0"
+when = "2026-07-03"
+trusted-publisher = "github:RustCrypto/elliptic-curves"
+
+[[publisher.p384]]
+version = "0.14.0"
+when = "2026-07-06"
+trusted-publisher = "github:RustCrypto/elliptic-curves"
+
+[[publisher.p521]]
+version = "0.14.0"
+when = "2026-07-08"
+trusted-publisher = "github:RustCrypto/elliptic-curves"
 
 [[publisher.parking_lot]]
 version = "0.12.5"
@@ -261,26 +387,25 @@ user-id = 2915
 user-login = "Amanieu"
 user-name = "Amanieu d'Antras"
 
-[[publisher.pkcs8]]
-version = "0.10.2"
-when = "2023-04-05"
-user-id = 267
-user-login = "tarcieri"
-user-name = "Tony Arcieri"
-
 [[publisher.poly1305]]
-version = "0.8.0"
-when = "2022-07-31"
-user-id = 267
-user-login = "tarcieri"
-user-name = "Tony Arcieri"
+version = "0.9.1"
+when = "2026-07-08"
+trusted-publisher = "github:RustCrypto/universal-hashes"
 
 [[publisher.polyval]]
-version = "0.6.2"
-when = "2024-03-03"
-user-id = 267
-user-login = "tarcieri"
-user-name = "Tony Arcieri"
+version = "0.7.3"
+when = "2026-07-17"
+trusted-publisher = "github:RustCrypto/universal-hashes"
+
+[[publisher.primefield]]
+version = "0.14.0"
+when = "2026-06-24"
+trusted-publisher = "github:RustCrypto/elliptic-curves"
+
+[[publisher.primeorder]]
+version = "0.14.0"
+when = "2026-07-03"
+trusted-publisher = "github:RustCrypto/elliptic-curves"
 
 [[publisher.proc-macro2]]
 version = "1.0.107"
@@ -317,6 +442,11 @@ user-id = 2915
 user-login = "Amanieu"
 user-name = "Amanieu d'Antras"
 
+[[publisher.sec1]]
+version = "0.8.1"
+when = "2026-03-31"
+trusted-publisher = "github:RustCrypto/formats"
+
 [[publisher.semver]]
 version = "1.0.28"
 when = "2026-04-04"
@@ -345,6 +475,26 @@ user-id = 6743
 user-login = "epage"
 user-name = "Ed Page"
 
+[[publisher.sha2]]
+version = "0.11.2"
+when = "2026-11-25"
+trusted-publisher = "github:RustCrypto/hashes"
+
+[[publisher.sha3]]
+version = "0.12.0"
+when = "2026-05-15"
+trusted-publisher = "github:RustCrypto/hashes"
+
+[[publisher.shake]]
+version = "0.1.0"
+when = "2026-05-15"
+trusted-publisher = "github:RustCrypto/XOFs"
+
+[[publisher.signature]]
+version = "3.0.0"
+when = "2026-05-02"
+trusted-publisher = "github:RustCrypto/traits"
+
 [[publisher.slab]]
 version = "0.4.12"
 when = "2026-01-31"
@@ -358,6 +508,11 @@ when = "2026-07-13"
 user-id = 6025
 user-login = "Thomasdezeeuw"
 user-name = "Thomas de Zeeuw"
+
+[[publisher.sponge-cursor]]
+version = "0.1.0"
+when = "2026-05-08"
+trusted-publisher = "github:RustCrypto/utils"
 
 [[publisher.syn]]
 version = "2.0.119"
@@ -464,12 +619,22 @@ user-id = 172786
 user-login = "hds"
 user-name = "Hayden Stainsby"
 
+[[publisher.turboshake]]
+version = "0.7.1"
+when = "2026-05-15"
+trusted-publisher = "github:RustCrypto/XOFs"
+
 [[publisher.unicode-ident]]
 version = "1.0.24"
 when = "2026-02-16"
 user-id = 3618
 user-login = "dtolnay"
 user-name = "David Tolnay"
+
+[[publisher.universal-hash]]
+version = "0.6.1"
+when = "2026-02-27"
+trusted-publisher = "github:RustCrypto/traits"
 
 [[publisher.uuid]]
 version = "1.24.0"
@@ -595,9 +760,19 @@ version = "0.57.1"
 when = "2026-04-17"
 trusted-publisher = "github:bytecodealliance/wit-bindgen"
 
+[[publisher.wnaf]]
+version = "0.14.1"
+when = "2026-09-03"
+trusted-publisher = "github:RustCrypto/elliptic-curves"
+
+[[publisher.x-wing]]
+version = "0.1.1"
+when = "2026-10-01"
+trusted-publisher = "github:RustCrypto/KEMs"
+
 [[publisher.x25519-dalek]]
-version = "2.0.1"
-when = "2024-02-07"
+version = "3.0.0"
+when = "2026-07-06"
 user-id = 6979
 user-login = "rozbb"
 user-name = "Michael Rosenberg"
@@ -690,18 +865,6 @@ criteria = "safe-to-deploy"
 version = "1.0.0"
 notes = "I am the author of this crate."
 
-[[audits.bytecode-alliance.audits.cipher]]
-who = "Andrew Brown <andrew.brown@intel.com>"
-criteria = "safe-to-deploy"
-version = "0.4.4"
-notes = "Most unsafe is hidden by `inout` dependency; only remaining unsafe is raw-splitting a slice and an unreachable hint. Older versions of this regularly reach ~150k daily downloads."
-
-[[audits.bytecode-alliance.audits.der]]
-who = "Chris Fallin <chris@cfallin.org>"
-criteria = "safe-to-deploy"
-version = "0.7.10"
-notes = "No unsafe code aside from transmutes for transparent newtypes."
-
 [[audits.bytecode-alliance.audits.errno]]
 who = "Dan Gohman <dev@sunfishcode.online>"
 criteria = "safe-to-deploy"
@@ -754,12 +917,6 @@ who = "Alex Crichton <alex@alexcrichton.com>"
 criteria = "safe-to-deploy"
 delta = "0.3.9 -> 0.5.2"
 notes = "API updates and looks like libc, nothing new here."
-
-[[audits.bytecode-alliance.audits.inout]]
-who = "Andrew Brown <andrew.brown@intel.com>"
-criteria = "safe-to-deploy"
-version = "0.1.3"
-notes = "A part of RustCrypto/utils, this crate is designed to handle unsafe buffers and carefully documents the safety concerns throughout. Older versions of this tally up to ~130k daily downloads."
 
 [[audits.bytecode-alliance.audits.matchers]]
 who = "Pat Hickey <phickey@fastly.com>"
@@ -1102,6 +1259,11 @@ who = "David Cook <dcook@divviup.org>"
 criteria = "safe-to-deploy"
 delta = "1.0.3 -> 1.0.4"
 
+[[audits.isrg.audits.chacha20]]
+who = "David Cook <dcook@divviup.org>"
+criteria = "safe-to-deploy"
+version = "0.10.0"
+
 [[audits.isrg.audits.fiat-crypto]]
 who = "David Cook <dcook@divviup.org>"
 criteria = "safe-to-deploy"
@@ -1182,6 +1344,12 @@ criteria = "safe-to-deploy"
 delta = "0.2.8 -> 0.2.9"
 notes = "No changes to Rust code between 0.2.8 and 0.2.9"
 
+[[audits.isrg.audits.fiat-crypto]]
+who = "Tim Geoghegan <timg@divviup.org>"
+criteria = "safe-to-deploy"
+delta = "0.2.9 -> 0.3.0"
+notes = "The diff is huge, but that's because it introduces a wrapper around indexing into arrays which is used in many many places. There is no new unsafe code and no change to build scripts I can detect."
+
 [[audits.isrg.audits.getrandom]]
 who = "David Cook <dcook@divviup.org>"
 criteria = "safe-to-deploy"
@@ -1196,11 +1364,6 @@ delta = "0.4.0 -> 0.4.1"
 who = "Brandon Pitman <bran@bran.land>"
 criteria = "safe-to-run"
 delta = "0.2.6 -> 0.3.1"
-
-[[audits.isrg.audits.hmac]]
-who = "David Cook <dcook@divviup.org>"
-criteria = "safe-to-deploy"
-version = "0.12.1"
 
 [[audits.isrg.audits.once_cell]]
 who = "J.C. Jones <jc@divviup.org>"
@@ -1228,6 +1391,11 @@ who = "J.C. Jones <jc@divviup.org>"
 criteria = "safe-to-deploy"
 delta = "0.9.3 -> 0.9.5"
 
+[[audits.isrg.audits.rand_core]]
+who = "David Cook <dcook@divviup.org>"
+criteria = "safe-to-deploy"
+delta = "0.9.5 -> 0.10.0"
+
 [[audits.isrg.audits.sha2]]
 who = "David Cook <dcook@divviup.org>"
 criteria = "safe-to-deploy"
@@ -1242,16 +1410,6 @@ delta = "0.10.8 -> 0.10.9"
 who = "David Cook <dcook@divviup.org>"
 criteria = "safe-to-deploy"
 delta = "2.5.0 -> 2.6.1"
-
-[[audits.isrg.audits.universal-hash]]
-who = "David Cook <dcook@divviup.org>"
-criteria = "safe-to-deploy"
-version = "0.4.1"
-
-[[audits.isrg.audits.universal-hash]]
-who = "David Cook <dcook@divviup.org>"
-criteria = "safe-to-deploy"
-delta = "0.5.0 -> 0.5.1"
 
 [[audits.isrg.audits.untrusted]]
 who = "David Cook <dcook@divviup.org>"
@@ -1321,6 +1479,21 @@ who = "Mike Hommey <mh+mozilla@glandium.org>"
 criteria = "safe-to-deploy"
 delta = "0.10.2 -> 0.10.3"
 aggregated-from = "https://raw.githubusercontent.com/mozilla-firefox/firefox/main/supply-chain/audits.toml"
+
+[[audits.mozilla.audits.chacha20]]
+who = "Alex Franchuk <afranchuk@mozilla.com>"
+criteria = "safe-to-deploy"
+delta = "0.10.0 -> 0.10.2"
+aggregated-from = "https://raw.githubusercontent.com/mozilla/cargo-vet/main/supply-chain/audits.toml"
+
+[[audits.mozilla.audits.cpufeatures]]
+who = "Alex Franchuk <afranchuk@mozilla.com>"
+criteria = "safe-to-deploy"
+version = "0.3.1"
+notes = """
+No dependencies aside from libc, and no use of std. Unsafe code is minimal and necessary.
+"""
+aggregated-from = "https://raw.githubusercontent.com/mozilla/cargo-vet/main/supply-chain/audits.toml"
 
 [[audits.mozilla.audits.crunchy]]
 who = "Erich Gubler <erichdongubler@gmail.com>"
@@ -1464,6 +1637,12 @@ A tiny bit of unsafe code to implement functionality that isn't in stable rust
 yet, but it's all valid. Otherwise it's a pretty simple crate.
 """
 aggregated-from = "https://raw.githubusercontent.com/mozilla-firefox/firefox/main/supply-chain/audits.toml"
+
+[[audits.mozilla.audits.rand_core]]
+who = "Alex Franchuk <afranchuk@mozilla.com>"
+criteria = "safe-to-deploy"
+delta = "0.10.0 -> 0.10.1"
+aggregated-from = "https://raw.githubusercontent.com/mozilla/cargo-vet/main/supply-chain/audits.toml"
 
 [[audits.mozilla.audits.rustc_version]]
 who = "Nika Layzell <nika@thelayzells.com>"
@@ -1727,12 +1906,6 @@ criteria = "safe-to-deploy"
 delta = "0.3.13 -> 0.3.14"
 aggregated-from = "https://raw.githubusercontent.com/zcash/librustzcash/main/supply-chain/audits.toml"
 
-[[audits.zcash.audits.inout]]
-who = "Jack Grigg <jack@electriccoin.co>"
-criteria = "safe-to-deploy"
-delta = "0.1.3 -> 0.1.4"
-aggregated-from = "https://raw.githubusercontent.com/zcash/wallet/main/supply-chain/audits.toml"
-
 [[audits.zcash.audits.num-conv]]
 who = "Kris Nuttycombe <kris@nutty.land>"
 criteria = "safe-to-deploy"
@@ -1753,22 +1926,6 @@ delta = "0.4.0 -> 0.4.1"
 notes = "Changes to `Command` usage are to add support for `RUSTC_WRAPPER`."
 aggregated-from = "https://raw.githubusercontent.com/zcash/zcash/master/qa/supply-chain/audits.toml"
 
-[[audits.zcash.audits.signature]]
-who = "Daira Emma Hopwood <daira@jacaranda.org>"
-criteria = "safe-to-deploy"
-version = "2.1.0"
-notes = """
-This crate uses `#![forbid(unsafe_code)]`, has no build script, and only provides traits with some trivial default implementations.
-I did not review whether implementing these APIs would present any undocumented cryptographic hazards.
-"""
-aggregated-from = "https://raw.githubusercontent.com/zcash/zcash/master/qa/supply-chain/audits.toml"
-
-[[audits.zcash.audits.signature]]
-who = "Jack Grigg <jack@electriccoin.co>"
-criteria = "safe-to-deploy"
-delta = "2.1.0 -> 2.2.0"
-aggregated-from = "https://raw.githubusercontent.com/zcash/zcash/master/qa/supply-chain/audits.toml"
-
 [[audits.zcash.audits.time-core]]
 who = "Kris Nuttycombe <kris@nutty.land>"
 criteria = "safe-to-deploy"
@@ -1781,13 +1938,6 @@ who = "Jack Grigg <jack@electriccoin.co>"
 criteria = "safe-to-deploy"
 delta = "0.2.4 -> 0.2.5"
 notes = "Bumps MSRV to remove unsafe code block."
-aggregated-from = "https://raw.githubusercontent.com/zcash/zcash/master/qa/supply-chain/audits.toml"
-
-[[audits.zcash.audits.universal-hash]]
-who = "Daira Hopwood <daira@jacaranda.org>"
-criteria = "safe-to-deploy"
-delta = "0.4.1 -> 0.5.0"
-notes = "I checked correctness of to_blocks which uses unsafe code in a safe function."
 aggregated-from = "https://raw.githubusercontent.com/zcash/zcash/master/qa/supply-chain/audits.toml"
 
 [[audits.zcash.audits.valuable]]

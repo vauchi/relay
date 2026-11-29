@@ -47,10 +47,6 @@ criteria = "safe-to-run"
 version = "0.2.0"
 criteria = "safe-to-run"
 
-[[exemptions.autocfg]]
-version = "1.5.1"
-criteria = "safe-to-run"
-
 [[exemptions.axum]]
 version = "0.7.9"
 criteria = "safe-to-deploy"
@@ -61,10 +57,6 @@ criteria = "safe-to-deploy"
 
 [[exemptions.bitflags]]
 version = "2.13.1"
-criteria = "safe-to-deploy"
-
-[[exemptions.const-oid]]
-version = "0.9.6"
 criteria = "safe-to-deploy"
 
 [[exemptions.crc32fast]]
@@ -81,10 +73,6 @@ criteria = "safe-to-run"
 
 [[exemptions.crypto-common]]
 version = "0.1.7"
-criteria = "safe-to-deploy"
-
-[[exemptions.ctr]]
-version = "0.9.2"
 criteria = "safe-to-deploy"
 
 [[exemptions.data-encoding]]
@@ -161,14 +149,6 @@ criteria = "safe-to-run"
 
 [[exemptions.hashlink]]
 version = "0.12.2"
-criteria = "safe-to-deploy"
-
-[[exemptions.hkdf]]
-version = "0.12.4"
-criteria = "safe-to-deploy"
-
-[[exemptions.hpke]]
-version = "0.13.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.http]]
@@ -266,6 +246,11 @@ criteria = "safe-to-deploy"
 [[exemptions.rand]]
 version = "0.9.5"
 criteria = "safe-to-deploy"
+
+[[exemptions.rand]]
+version = "0.10.4"
+criteria = "safe-to-deploy"
+notes = "Published by github:rust-random/rand; no trusted publisher or audit recorded. Reached only through ohttp 0.8. Review with vauchi/private#1428."
 
 [[exemptions.rcgen]]
 version = "0.14.8"
