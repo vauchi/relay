@@ -391,7 +391,7 @@ async fn a_full_replay_table_still_refuses_a_signed_request() {
         statuses.push(purge_status(&app, signer, 0).await);
     }
 
-    assert_eq!(statuses, [200, 200, 503]);
+    assert_eq!(statuses, [200, 200, 429]);
 }
 
 // @internal

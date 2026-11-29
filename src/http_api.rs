@@ -877,13 +877,14 @@ fn is_valid_exchange_code(code: &str) -> bool {
 fn verify_purge_signature(
     req: &V2PurgeRequest,
     nonce_tracker: &NonceTracker,
-) -> Result<Vec<u8>, String> {
-    let pk_bytes =
-        hex::decode(&req.public_key).map_err(|e| format!("invalid public_key hex: {e}"))?;
-    let sig_bytes =
-        hex::decode(&req.signature).map_err(|e| format!("invalid signature hex: {e}"))?;
-    let token_bytes =
-        hex::decode(&req.purge_token).map_err(|e| format!("invalid purge_token hex: {e}"))?;
+) -> Result<Vec<u8>, ApiResult> {
+    let unauthorized = ApiResult::unauthorized;
+    let pk_bytes = hex::decode(&req.public_key)
+        .map_err(|e| unauthorized(format!("invalid public_key hex: {e}")))?;
+    let sig_bytes = hex::decode(&req.signature)
+        .map_err(|e| unauthorized(format!("invalid signature hex: {e}")))?;
+    let token_bytes = hex::decode(&req.purge_token)
+        .map_err(|e| unauthorized(format!("invalid purge_token hex: {e}")))?;
 
     crate::handler::verify::verify_purge_ed25519(
         &pk_bytes,
@@ -891,12 +892,16 @@ fn verify_purge_signature(
         &sig_bytes,
         req.timestamp,
         req.erase_guardian_set,
-    )?;
+    )
+    .map_err(unauthorized)?;
 
     // OHTTP-04: Replay protection — reject if purge_token was already used
-    if !nonce_tracker.check_and_insert(&token_bytes) {
-        return Err("purge token replay detected".to_string());
-    }
+    admit_signed_nonce(
+        nonce_tracker,
+        &pk_bytes,
+        &token_bytes,
+        "purge token replay detected",
+    )?;
 
     Ok(pk_bytes)
 }
@@ -912,19 +917,44 @@ fn verify_guardian_signature(
     timestamp: u64,
     signature: &str,
     nonce_tracker: &NonceTracker,
-) -> Result<[u8; 32], String> {
+) -> Result<[u8; 32], ApiResult> {
     let hash = crate::handler::verify::verify_guardian_ed25519(
         domain,
         designator_pk,
         guardian_hash,
         timestamp,
         signature,
+    )
+    .map_err(ApiResult::unauthorized)?;
+    let sig_bytes = hex::decode(signature)
+        .map_err(|e| ApiResult::unauthorized(format!("invalid signature hex: {e}")))?;
+    admit_signed_nonce(
+        nonce_tracker,
+        designator_pk.as_bytes(),
+        &sig_bytes,
+        "guardian signature replay detected",
     )?;
-    let sig_bytes = hex::decode(signature).map_err(|e| format!("invalid signature hex: {e}"))?;
-    if !nonce_tracker.check_and_insert(&sig_bytes) {
-        return Err("guardian signature replay detected".to_string());
-    }
     Ok(hash)
+}
+
+/// Remembers the nonce of a request whose signature by `signer` verified.
+///
+/// A replay is refused as unauthorized. A signer at its share of the
+/// table, or a full table, is told to retry: neither is a replay, and
+/// answering one signer's flood must not cost the others their requests
+/// (vauchi/private#945).
+fn admit_signed_nonce(
+    nonce_tracker: &NonceTracker,
+    signer: &[u8],
+    nonce: &[u8],
+    replay: &str,
+) -> Result<(), ApiResult> {
+    use crate::handler::NonceVerdict;
+    match nonce_tracker.admit(signer, nonce) {
+        NonceVerdict::Fresh => Ok(()),
+        NonceVerdict::Replayed => Err(ApiResult::unauthorized(replay)),
+        NonceVerdict::SignerAtLimit | NonceVerdict::TableFull => Err(ApiResult::RateLimited),
+    }
 }
 
 #[tracing::instrument(level = "debug", skip_all, fields(ct_b64_len = req.ciphertext.len()), name = "relay.send")]
@@ -1237,7 +1267,7 @@ fn handle_purge_logic(state: &HttpApiState, req: V2PurgeRequest) -> ApiResult {
     // unauthenticated attackers from exhausting the rate limit for legitimate users.
     let public_key = match verify_purge_signature(&req, &state.nonce_tracker) {
         Ok(pk) => pk,
-        Err(e) => return ApiResult::unauthorized(e),
+        Err(refusal) => return refusal,
     };
     // The mailbox is the signing key's own; the body's `recipient_id` let
     // any key pair empty any mailbox whose token it held (#944).
@@ -1404,7 +1434,7 @@ fn handle_guardian_store_logic(state: &HttpApiState, req: V2GuardianStoreRequest
 
     // Authenticate the owner before any work, so an attacker cannot
     // overwrite/poison a victim's guardian set (guardian_hash is public).
-    if let Err(e) = verify_guardian_signature(
+    if let Err(refusal) = verify_guardian_signature(
         b"guardian-store",
         &req.guardian_hash,
         &req.designator_pk,
@@ -1412,7 +1442,7 @@ fn handle_guardian_store_logic(state: &HttpApiState, req: V2GuardianStoreRequest
         &req.signature,
         &state.nonce_tracker,
     ) {
-        return ApiResult::unauthorized(e);
+        return refusal;
     }
 
     if req.entries.len() > crate::guardian_storage::MAX_GUARDIAN_ENTRIES {
@@ -1509,7 +1539,7 @@ fn handle_guardian_delete_logic(state: &HttpApiState, req: V2GuardianDeleteReque
         &state.nonce_tracker,
     ) {
         Ok(h) => h,
-        Err(e) => return ApiResult::unauthorized(e),
+        Err(refusal) => return refusal,
     };
 
     let rate_key = format!("guardian_delete:{}", &req.guardian_hash);
