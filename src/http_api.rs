@@ -762,11 +762,7 @@ async fn dispatch_ohttp_action(
                     return serde_json::json!({ "status": "error", "error": format!("bad exchange_claim payload: {e}") });
                 }
             };
-            // OHTTP-05: Use separate OHTTP rate limiter for exchange actions
-            if !state
-                .ohttp_exchange_rate_limiter
-                .consume("ohttp_exchange_claim")
-            {
+            if !ohttp_token_may_proceed(state, "ohttp_exchange_claim", "code", &req.code) {
                 return serde_json::json!({ "status": "error", "error": "rate limit exceeded" });
             }
             handle_ohttp_exchange_claim_logic(state, req).into_json()
@@ -778,20 +774,12 @@ async fn dispatch_ohttp_action(
                     return serde_json::json!({ "status": "error", "error": format!("bad exchange_complete payload: {e}") });
                 }
             };
-            // OHTTP-05: Use separate OHTTP rate limiter for exchange actions
-            if !state
-                .ohttp_exchange_rate_limiter
-                .consume("ohttp_exchange_complete")
-            {
+            if !ohttp_token_may_proceed(state, "ohttp_exchange_complete", "code", &req.code) {
                 return serde_json::json!({ "status": "error", "error": "rate limit exceeded" });
             }
             handle_ohttp_exchange_complete_logic(state, req).into_json()
         }
         "escrow" => {
-            // Rate limit escrow requests (same limiter as exchange actions)
-            if !state.ohttp_exchange_rate_limiter.consume("ohttp_escrow") {
-                return serde_json::json!({ "status": "error", "error": "rate limit exceeded" });
-            }
             let mut payload = payload;
             if let Some(escrow_action) = payload.get_mut("escrow_action") {
                 payload["action"] = escrow_action.take();
@@ -806,6 +794,9 @@ async fn dispatch_ohttp_action(
             if let Err(errors) = msg.validate() {
                 let detail: Vec<String> = errors.iter().map(|e| e.to_string()).collect();
                 return serde_json::json!({ "status": "error", "error": detail.join("; ") });
+            }
+            if !ohttp_token_may_proceed(state, "ohttp_escrow", "gate", escrow_gate(&msg)) {
+                return serde_json::json!({ "status": "error", "error": "rate limit exceeded" });
             }
             let resp = state.escrow_store.handle(msg);
             serde_json::to_value(resp).unwrap_or_else(
@@ -1112,6 +1103,29 @@ fn add_undeliverable_details(
         }
         blobs.pop();
         response["truncated"] = serde_json::json!(true);
+    }
+}
+
+/// Whether an OHTTP request for one exchange code or escrow gate may go
+/// ahead: its own bucket has room, and so has the action's ceiling.
+///
+/// OHTTP hides the client, so the ceiling is shared by everyone; the
+/// per-token bucket keeps one conversation from spending it. The ceiling
+/// is looked at before the token's bucket is touched, so requests refused
+/// at the ceiling create no bucket, and a token over its own limit takes
+/// nothing from the ceiling (vauchi/private#945).
+fn ohttp_token_may_proceed(state: &HttpApiState, action: &str, kind: &str, token: &str) -> bool {
+    state.ohttp_exchange_rate_limiter.check(action)
+        && state
+            .ohttp_token_rate_limiter
+            .consume(&format!("{kind}:{token}"))
+        && state.ohttp_exchange_rate_limiter.consume(action)
+}
+
+fn escrow_gate(message: &vauchi_protocol::escrow::EscrowMessage) -> &str {
+    use vauchi_protocol::escrow::EscrowMessage::{Count, Get, Put};
+    match message {
+        Put { gate_hash, .. } | Get { gate_hash, .. } | Count { gate_hash } => gate_hash,
     }
 }
 
