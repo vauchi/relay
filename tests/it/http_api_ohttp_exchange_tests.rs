@@ -91,3 +91,116 @@ async fn test_ohttp_exchange_actions_are_limited_by_the_ohttp_exchange_limiter()
     assert_eq!(first["status"], "ok", "first offer failed: {first}");
     assert_eq!(second["error"], "rate limit exceeded");
 }
+
+/// A relay whose per-token bucket holds `per_token` requests a minute under
+/// a ceiling of `ceiling`.
+async fn relay_limited_to(per_token: u32, ceiling: u32) -> (axum::Router, Vec<u8>) {
+    let mut state = create_test_state_with_ohttp();
+    state.ohttp_token_rate_limiter = std::sync::Arc::new(RateLimiter::new(per_token));
+    state.ohttp_exchange_rate_limiter = std::sync::Arc::new(RateLimiter::new(ceiling));
+    let app = create_v2_router(state);
+    let key = ohttp_key_bytes(&app).await;
+    (app, key)
+}
+
+/// Whether the relay answered with its rate-limit refusal.
+fn refused_for_rate(answer: &serde_json::Value) -> bool {
+    answer["error"] == "rate limit exceeded"
+}
+
+// @internal
+#[tokio::test]
+async fn global_ohttp_rate_buckets_are_per_token() {
+    let (app, key) = relay_limited_to(2, 100).await;
+    let complete = |code: &'static str| {
+        let (app, key) = (app.clone(), key.clone());
+        async move {
+            let answer = send_ohttp_action(
+                &app,
+                &key,
+                "exchange_complete",
+                serde_json::json!({ "code": code }),
+            )
+            .await;
+            refused_for_rate(&answer)
+        }
+    };
+
+    let one_code = [
+        complete("aaaaa1").await,
+        complete("aaaaa1").await,
+        complete("aaaaa1").await,
+    ];
+    let another_code = complete("bbbbb2").await;
+
+    assert_eq!((one_code, another_code), ([false, false, true], false));
+}
+
+// @internal
+#[tokio::test]
+async fn one_escrow_gate_at_its_limit_leaves_another_gate_served() {
+    let (app, key) = relay_limited_to(1, 100).await;
+    let count = |gate: String| {
+        let (app, key) = (app.clone(), key.clone());
+        async move {
+            let answer = send_ohttp_action(
+                &app,
+                &key,
+                "escrow",
+                serde_json::json!({ "escrow_action": "count", "gate_hash": gate }),
+            )
+            .await;
+            refused_for_rate(&answer)
+        }
+    };
+
+    let one_gate = [count("a".repeat(64)).await, count("a".repeat(64)).await];
+    let another_gate = count("b".repeat(64)).await;
+
+    assert_eq!((one_gate, another_gate), ([false, true], false));
+}
+
+// @internal
+#[tokio::test]
+async fn a_code_at_its_limit_does_not_use_up_the_ceiling() {
+    let (app, key) = relay_limited_to(1, 3).await;
+    let complete = |code: &'static str| {
+        let (app, key) = (app.clone(), key.clone());
+        async move {
+            let answer = send_ohttp_action(
+                &app,
+                &key,
+                "exchange_complete",
+                serde_json::json!({ "code": code }),
+            )
+            .await;
+            refused_for_rate(&answer)
+        }
+    };
+
+    for _ in 0..5 {
+        complete("aaaaa1").await;
+    }
+    let others = [complete("bbbbb2").await, complete("ccccc3").await];
+
+    assert_eq!(others, [false, false]);
+}
+
+// @internal
+#[tokio::test]
+async fn fresh_codes_are_still_stopped_by_the_ceiling() {
+    let (app, key) = relay_limited_to(100, 2).await;
+    let mut refused = Vec::new();
+    for code in ["aaaaa1", "bbbbb2", "ccccc3"] {
+        let answer = send_ohttp_action(
+            &app,
+            &key,
+            "exchange_complete",
+            serde_json::json!({ "code": code }),
+        )
+        .await;
+        refused.push(refused_for_rate(&answer));
+    }
+
+    assert_eq!(refused, [false, false, true]);
+}
