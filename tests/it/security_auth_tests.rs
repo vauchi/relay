@@ -340,3 +340,93 @@ fn test_connection_deps_has_signing_key() {
         "Ed25519 public key should be 32 bytes = 64 hex chars"
     );
 }
+
+/// A relay whose replay table holds `capacity` nonces, `signer_share` of
+/// them for one signing key.
+fn relay_with_replay_table(capacity: usize, signer_share: usize) -> axum::Router {
+    let mut state = crate::common::http_helpers::create_test_state();
+    state.nonce_tracker = std::sync::Arc::new(vauchi_relay::handler::NonceTracker::with_limits(
+        capacity,
+        signer_share,
+    ));
+    vauchi_relay::http_api::create_v2_router(state)
+}
+
+/// The HTTP status of a purge signed by the key of `seed_byte`, with a
+/// purge token no earlier request used.
+async fn purge_status(app: &axum::Router, seed_byte: u8, request: u8) -> u16 {
+    use crate::common::http_helpers::{post_json, signed_purge_json_by};
+    let token = hex::encode([seed_byte, request].repeat(16));
+    post_json(app, "/v2/purge", &signed_purge_json_by(seed_byte, &token))
+        .await
+        .status()
+        .as_u16()
+}
+
+/// One key signing request after request must not fill the replay table
+/// and have every other signer refused as a replay (vauchi/private#945).
+// @internal
+#[tokio::test]
+async fn nonce_tracker_saturation_does_not_block_signed_operations() {
+    let app = relay_with_replay_table(4, 2);
+    let mut flooder = Vec::new();
+    for request in 0..6 {
+        flooder.push(purge_status(&app, 1, request).await);
+    }
+
+    let another_signer = purge_status(&app, 2, 0).await;
+
+    assert_eq!(
+        (flooder, another_signer),
+        (vec![200, 200, 429, 429, 429, 429], 200)
+    );
+}
+
+// @internal
+#[tokio::test]
+async fn a_full_replay_table_still_refuses_a_signed_request() {
+    let app = relay_with_replay_table(2, 2);
+    let mut statuses = Vec::new();
+    for signer in 1..=3 {
+        statuses.push(purge_status(&app, signer, 0).await);
+    }
+
+    assert_eq!(statuses, [200, 200, 503]);
+}
+
+// @internal
+#[tokio::test]
+async fn a_replayed_purge_is_refused_as_before() {
+    use crate::common::http_helpers::{post_json, signed_purge_json_by};
+    let app = relay_with_replay_table(4, 2);
+    let purge = signed_purge_json_by(1, &"ab".repeat(32));
+
+    let first = post_json(&app, "/v2/purge", &purge).await.status().as_u16();
+    let replay = post_json(&app, "/v2/purge", &purge).await.status().as_u16();
+
+    assert_eq!((first, replay), (200, 401));
+}
+
+// @internal
+#[test]
+fn a_signer_gets_its_share_back_as_its_nonces_expire() {
+    use std::time::{Duration, Instant};
+    use vauchi_relay::handler::{NonceTracker, NonceVerdict};
+    let tracker = NonceTracker::with_limits(10, 1);
+    let start = Instant::now();
+
+    let verdicts = [
+        tracker.admit_at(b"signer", b"first", start),
+        tracker.admit_at(b"signer", b"second", start + Duration::from_secs(119)),
+        tracker.admit_at(b"signer", b"third", start + Duration::from_secs(120)),
+    ];
+
+    assert_eq!(
+        verdicts,
+        [
+            NonceVerdict::Fresh,
+            NonceVerdict::SignerAtLimit,
+            NonceVerdict::Fresh
+        ]
+    );
+}
