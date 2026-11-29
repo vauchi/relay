@@ -8,7 +8,7 @@ pub(crate) mod nonce;
 pub(crate) mod verify;
 
 // Re-export public API used by main.rs and http_api.rs.
-pub use nonce::NonceTracker;
+pub use nonce::{NonceTracker, NonceVerdict};
 
 /// Validate that a string is exactly 64 hex characters (a 32-byte hash).
 ///
