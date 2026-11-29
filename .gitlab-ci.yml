@@ -21,11 +21,12 @@
 # Shared templates + GitLab Ultimate Templates
 include:
   - project: 'vauchi/scripts'
-    ref: ci-templates-v2026.11.26
+    ref: bb6a2085af810e568bf3e472ba2f43fbf5bb380d
     file:
       - '/ci-templates/rust-base.yml'
       - '/ci-templates/allow-git.yml'
       - '/ci-templates/security.yml'
+      - '/ci-templates/advisory-exceptions.yml'
       - '/ci-templates/coverage.yml'
       - '/ci-templates/mr-rules.yml'
       - '/ci-templates/downstream.yml'
@@ -61,14 +62,9 @@ stages:
 
 
 variables:
-  VAUCHI_SCRIPTS_REF: "ci-templates-v2026.11.26"
-  # cargo audit runs with --deny warnings; the one entry here is
-  # temporary, and unlike the other repos' it IS ours to fix.
-  #   RUSTSEC-2025-0134  rustls-pemfile unmaintained. It is a DIRECT
-  #                      dependency of this crate, superseded by
-  #                      rustls-pki-types. Migrating is a code change,
-  #                      so it is ignored here rather than rushed.
-  AUDIT_IGNORES: "--ignore RUSTSEC-2025-0134"
+  # Advisory exceptions come from deny.toml (scripts!803,
+  # vauchi/private#1277); must match the include ref above.
+  VAUCHI_SCRIPTS_REF: "bb6a2085af810e568bf3e472ba2f43fbf5bb380d"
   # Container scanning for relay image
   # SAST/DS/SECRET_DETECTION excluded paths inherit from shared security.yml
   # (template defaults are more restrictive than relay's previous "target/" only)
@@ -517,6 +513,11 @@ security:audit:
 # Full cargo-deny check: advisories, licenses, bans, sources
 security:deny:
   extends: [.rust-runner-readonly, .security-deny-job]
+
+# Every advisory exception in deny.toml is owned and expires; the old
+# AUDIT_IGNORES and .cargo/audit.toml lists fail here (vauchi/private#1277).
+check:advisory-exceptions:
+  extends: [.advisory-exceptions-job]
 
 # deny.toml's git sources match the reviewed list in vauchi/scripts
 # policy/allowed-git-sources.txt (vauchi/private#1162).

@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Mattia Egloff <mattia.egloff@pm.me>
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Advisory exceptions live in deny.toml only (ADR-086 amendment
+# 2026-11-29); CI passes them to cargo-audit as --ignore flags. This empty
+# list stays so a user-level ~/.cargo/audit.toml cannot change what a local
+# cargo audit ignores: a project file replaces it.
+[advisories]
+ignore = []

@@ -2,6 +2,7 @@
 /target/
 .cargo/*
 !.cargo/mutants.toml
+!.cargo/audit.toml
 
 # IDE
 .idea/
