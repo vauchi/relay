@@ -143,21 +143,29 @@ async fn one_escrow_gate_at_its_limit_leaves_another_gate_served() {
     let count = |gate: String| {
         let (app, key) = (app.clone(), key.clone());
         async move {
-            let answer = send_ohttp_action(
+            send_ohttp_action(
                 &app,
                 &key,
                 "escrow",
-                serde_json::json!({ "escrow_action": "count", "gate_hash": gate }),
+                serde_json::json!({ "escrow_action": "Count", "gate_hash": gate }),
             )
-            .await;
-            refused_for_rate(&answer)
+            .await
         }
     };
 
-    let one_gate = [count("a".repeat(64)).await, count("a".repeat(64)).await];
+    let first = count("a".repeat(64)).await;
+    let second = count("a".repeat(64)).await;
     let another_gate = count("b".repeat(64)).await;
 
-    assert_eq!((one_gate, another_gate), ([false, true], false));
+    assert_eq!(
+        (
+            first["error"].is_null(),
+            refused_for_rate(&second),
+            another_gate["error"].is_null()
+        ),
+        (true, true, true),
+        "first: {first}, second: {second}, another gate: {another_gate}"
+    );
 }
 
 // @internal
