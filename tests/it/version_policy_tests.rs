@@ -261,6 +261,7 @@ mod middleware {
             exchange_broker: Arc::new(ExchangeBroker::new(10_000, 300)),
             nonce_tracker: Arc::new(NonceTracker::new()),
             ohttp_exchange_rate_limiter: Arc::new(RateLimiter::new(100_000)),
+            ohttp_token_rate_limiter: Arc::new(RateLimiter::new(100_000)),
             escrow_store: Arc::new(EscrowStore::new(100)),
             version_policy: Arc::new(parking_lot::RwLock::new(VersionPolicyState::new_manual(
                 config, changed_at,
@@ -576,6 +577,7 @@ mod adversarial {
             exchange_broker: Arc::new(ExchangeBroker::new(10_000, 300)),
             nonce_tracker: Arc::new(NonceTracker::new()),
             ohttp_exchange_rate_limiter: Arc::new(RateLimiter::new(100_000)),
+            ohttp_token_rate_limiter: Arc::new(RateLimiter::new(100_000)),
             escrow_store: Arc::new(EscrowStore::new(100)),
             version_policy: Arc::new(parking_lot::RwLock::new(VersionPolicyState::new_manual(
                 config, None,

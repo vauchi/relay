@@ -609,6 +609,9 @@ async fn main() {
             ohttp_exchange_rate_limiter: Arc::new(RateLimiter::new(
                 config.http_api.ohttp_exchange_rate_limit_per_min,
             )),
+            ohttp_token_rate_limiter: Arc::new(RateLimiter::new(
+                config.http_api.ohttp_token_rate_limit_per_min,
+            )),
             escrow_store,
             version_policy: version_policy.clone(),
             recovery_storage: recovery_storage.clone(),

@@ -215,6 +215,9 @@ pub struct HttpApiConfig {
     /// Applies to OHTTP-wrapped exchange broker endpoints.  Default 300/min
     /// for production; set higher for E2E tests via `RELAY_OHTTP_EXCHANGE_RATE_LIMIT`.
     pub ohttp_exchange_rate_limit_per_min: u32,
+    /// OHTTP exchange and escrow requests a minute for one exchange code or
+    /// one escrow gate. Default 30; `RELAY_OHTTP_TOKEN_RATE_LIMIT`.
+    pub ohttp_token_rate_limit_per_min: u32,
     /// Maximum active exchange offers (must be ≤ 500,000).
     pub exchange_max_offers: usize,
     /// Default TTL for exchange offers in seconds (when client doesn't specify).
@@ -249,6 +252,7 @@ impl Default for HttpApiConfig {
             ohttp_gateway_addr: None,
             ohttp_anchor_rollover_path: None,
             ohttp_exchange_rate_limit_per_min: 300,
+            ohttp_token_rate_limit_per_min: 30,
             exchange_max_offers: 10_000,
             exchange_default_ttl_secs: 300, // 5 minutes
             content_origin: Some("https://cdn.vauchi.app/v1".to_string()),
@@ -628,6 +632,16 @@ impl RelayConfig {
                 Ok(parsed) => config.http_api.ohttp_gateway_addr = Some(parsed),
                 Err(_) => warnings.push(format!(
                     "RELAY_OHTTP_GATEWAY_ADDR: invalid address '{val}', no gateway listener"
+                )),
+            }
+        }
+
+        if let Some(val) = vars.get("RELAY_OHTTP_TOKEN_RATE_LIMIT") {
+            match val.parse() {
+                Ok(parsed) => config.http_api.ohttp_token_rate_limit_per_min = parsed,
+                Err(_) => warnings.push(format!(
+                    "RELAY_OHTTP_TOKEN_RATE_LIMIT: invalid value '{}', using default {}",
+                    val, config.http_api.ohttp_token_rate_limit_per_min
                 )),
             }
         }

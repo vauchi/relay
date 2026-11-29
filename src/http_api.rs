@@ -66,8 +66,12 @@ pub struct HttpApiState {
     pub exchange_broker: Arc<ExchangeBroker>,
     /// Nonce tracker for purge replay protection (shared with WebSocket handler).
     pub nonce_tracker: Arc<NonceTracker>,
-    /// Separate rate limiter for OHTTP-routed exchange requests (higher capacity).
+    /// The ceiling on OHTTP-routed exchange and escrow requests, one bucket
+    /// per action shared by every client: OHTTP hides who is asking.
     pub ohttp_exchange_rate_limiter: Arc<RateLimiter>,
+    /// One bucket per exchange code or escrow gate, so one conversation
+    /// cannot use up the ceiling for the others (vauchi/private#945).
+    pub ohttp_token_rate_limiter: Arc<RateLimiter>,
     /// Escrow store for gated blob exchange (Link mode + relay fallback).
     pub escrow_store: Arc<EscrowStore>,
     /// Version policy state for client compatibility enforcement.
