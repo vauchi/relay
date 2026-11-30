@@ -78,3 +78,37 @@ async fn a_relay_with_no_minimum_serves_a_client_that_states_no_version() {
 
     assert_eq!(answer["status"], "ok", "answer: {answer}");
 }
+
+/// The status and `X-Min-Version` header a direct (non-OHTTP) request gets
+/// from a relay requiring version 2, for a client sending `compat`.
+async fn direct_request(compat: &str) -> (u16, Option<String>) {
+    use tower::ServiceExt;
+    let (app, _) = relay_requiring(2).await;
+    let response = app
+        .oneshot(
+            axum::http::Request::builder()
+                .method("GET")
+                .uri("/v2/health")
+                .header("X-App-Compat-Version", compat)
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    (
+        response.status().as_u16(),
+        response
+            .headers()
+            .get("X-Min-Version")
+            .map(|value| value.to_str().unwrap().to_string()),
+    )
+}
+
+// @internal
+#[tokio::test]
+async fn a_direct_refusal_names_the_minimum_in_the_header_the_client_reads() {
+    assert_eq!(
+        (direct_request("1").await, direct_request("2").await.0),
+        ((426, Some("2".to_string())), 200)
+    );
+}
