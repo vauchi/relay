@@ -98,6 +98,11 @@ pub struct HttpApiState {
 pub struct OhttpInnerRequest {
     /// Protocol version — must be 2. Prevents version confusion if v3 is added.
     pub version: u8,
+    /// The client's compatibility version. It rides inside the request
+    /// because the outer hop forwards no client header; absent counts as
+    /// 0, older than any minimum (vauchi/private#107).
+    #[serde(default)]
+    pub compat_version: Option<u16>,
     pub action: String,
     #[serde(flatten)]
     pub payload: serde_json::Value,
@@ -168,6 +173,15 @@ async fn version_check_middleware(
     request: axum::http::Request<Body>,
     next: Next,
 ) -> Response {
+    // The outer hop strips every client header, so an OHTTP request would
+    // always read as version 0 here. Its version is inside the
+    // encapsulated request and is checked there (`ohttp_handler`); the key
+    // and rollover records must stay fetchable for a client to learn it
+    // has to upgrade at all (vauchi/private#107).
+    if request.uri().path().starts_with("/v2/ohttp") {
+        return next.run(request).await;
+    }
+
     let client_version: Option<u16> = request
         .headers()
         .get("X-App-Compat-Version")
@@ -639,7 +653,24 @@ async fn ohttp_handler(State(state): State<HttpApiState>, body: Bytes) -> axum::
     }
 
     let action = inner.action.clone();
-    let response_json = dispatch_ohttp_action(&state, &inner.action, inner.payload).await;
+    let refused_below = match state
+        .version_policy
+        .read()
+        .enforce_now(inner.compat_version)
+    {
+        VersionEnforcement::Rejected { min_version } => Some(min_version),
+        _ => None,
+    };
+    // Sealed and padded like the action's own answer, so the outer hop
+    // cannot tell a refusal from a served request.
+    let response_json = match refused_below {
+        Some(min_version) => serde_json::json!({
+            "status": "error",
+            "error": "upgrade_required",
+            "min_version": min_version,
+        }),
+        None => dispatch_ohttp_action(&state, &inner.action, inner.payload).await,
+    };
 
     // OHTTP-08: Padding prevents action-type leakage via response size.
     let resp_bytes = serde_json::to_vec(&response_json).unwrap_or_default();
