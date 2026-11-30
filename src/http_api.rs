@@ -199,12 +199,17 @@ async fn version_check_middleware(
                 "error": "upgrade_required",
                 "min_version": min_version,
             });
-            (
+            let mut response = (
                 StatusCode::UPGRADE_REQUIRED,
                 [(header::CONTENT_TYPE, "application/json")],
                 serde_json::to_string(&body).unwrap_or_default(),
             )
-                .into_response()
+                .into_response();
+            // The header is what clients read on every other answer.
+            if let Ok(v) = HeaderValue::from_str(&min_version.to_string()) {
+                response.headers_mut().insert("X-Min-Version", v);
+            }
+            response
         }
         VersionEnforcement::AllowedWithDeadline {
             min_version,
