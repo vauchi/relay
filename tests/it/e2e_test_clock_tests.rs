@@ -7,6 +7,7 @@
 //! build mounts the route; shipping builds keep the system clock.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
@@ -14,7 +15,7 @@ use tower::ServiceExt;
 use vauchi_protocol::ohttp_key::{SignedKeyConfig, window_of};
 use vauchi_relay::e2e_test_clock::{TestClock, router as clock_router};
 use vauchi_relay::http_api::create_v2_router;
-use vauchi_relay::ohttp_gateway::OhttpGateway;
+use vauchi_relay::ohttp_gateway::{OhttpGateway, UnixClock};
 
 use crate::common::http_helpers::create_test_state;
 
@@ -24,19 +25,29 @@ const START: u64 = 1_759_622_400 + 3_600;
 struct Stack {
     _dir: tempfile::TempDir,
     app: axum::Router,
+    system: Arc<AtomicU64>,
+    clock: UnixClock,
 }
 
 fn stack() -> Stack {
     let dir = tempfile::tempdir().unwrap();
-    let clock = TestClock::starting_at(START);
+    let system = Arc::new(AtomicU64::new(START));
+    let reading = system.clone();
+    let clock = TestClock::following(Arc::new(move || reading.load(Ordering::SeqCst)));
     let mut gateway =
         OhttpGateway::windowed(&dir.path().join("seeds.bin"), clock.unix_clock()).unwrap();
     gateway.self_anchored(&dir.path().join("anchor")).unwrap();
     let gateway = Arc::new(gateway);
     let mut state = create_test_state();
     state.ohttp_gateway = Some(gateway.clone());
+    let unix_clock = clock.unix_clock();
     let app = create_v2_router(state).merge(clock_router(clock, Some(gateway)));
-    Stack { _dir: dir, app }
+    Stack {
+        _dir: dir,
+        app,
+        system,
+        clock: unix_clock,
+    }
 }
 
 async fn call(app: &axum::Router, method: Method, uri: &str, body: &str) -> (StatusCode, Vec<u8>) {
@@ -146,4 +157,20 @@ async fn the_v2_router_alone_has_no_clock_route() {
     .await;
 
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// Cohort periods publish when the relay's clock passes their end, so the
+/// clock keeps running between the times e2e sets it (vauchi/private#1375).
+// @internal
+#[tokio::test]
+async fn the_clock_runs_with_the_system_clock_before_and_after_a_jump() {
+    let stack = stack();
+
+    stack.system.fetch_add(60, Ordering::SeqCst);
+    assert_eq!((stack.clock)(), START + 60);
+
+    assert_eq!(set_clock(&stack.app, START + DAY).await, StatusCode::OK);
+    stack.system.fetch_add(90, Ordering::SeqCst);
+
+    assert_eq!((stack.clock)(), START + DAY + 90);
 }
