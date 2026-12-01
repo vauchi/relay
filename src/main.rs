@@ -458,7 +458,7 @@ async fn main() {
                 .unwrap_or(0)
         };
         #[cfg(feature = "e2e-test-clock")]
-        let test_clock = vauchi_relay::e2e_test_clock::TestClock::starting_at(system_now());
+        let test_clock = vauchi_relay::e2e_test_clock::TestClock::following(Arc::new(system_now));
         #[cfg(feature = "e2e-test-clock")]
         let gateway_clock = test_clock.unix_clock();
         #[cfg(not(feature = "e2e-test-clock"))]

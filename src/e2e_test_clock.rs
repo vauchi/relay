@@ -19,19 +19,30 @@ use tracing::warn;
 
 use crate::ohttp_gateway::{OhttpGateway, UnixClock};
 
-/// A Unix-seconds clock that only moves when e2e sets it.
-#[derive(Debug)]
-pub struct TestClock(AtomicU64);
+/// The system clock moved forward by however far e2e has set it. It keeps
+/// running between sets because cohort periods publish only once the
+/// relay's clock passes their end (vauchi/private#1375).
+pub struct TestClock {
+    system: UnixClock,
+    ahead: AtomicU64,
+}
 
 impl TestClock {
-    pub fn starting_at(epoch: u64) -> Arc<Self> {
-        Arc::new(Self(AtomicU64::new(epoch)))
+    pub fn following(system: UnixClock) -> Arc<Self> {
+        Arc::new(Self {
+            system,
+            ahead: AtomicU64::new(0),
+        })
+    }
+
+    fn now(&self) -> u64 {
+        (self.system)().saturating_add(self.ahead.load(Ordering::SeqCst))
     }
 
     /// The clock in the form the gateway takes.
     pub fn unix_clock(self: &Arc<Self>) -> UnixClock {
         let clock = self.clone();
-        Arc::new(move || clock.0.load(Ordering::SeqCst))
+        Arc::new(move || clock.now())
     }
 }
 
@@ -55,11 +66,12 @@ async fn set_clock(State(state): State<ClockState>, body: String) -> StatusCode 
     let Ok(epoch) = body.trim().parse::<u64>() else {
         return StatusCode::BAD_REQUEST;
     };
-    if state
-        .clock
-        .0
-        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |now| {
-            (epoch >= now).then_some(epoch)
+    let clock = &state.clock;
+    if clock
+        .ahead
+        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |ahead| {
+            let system = (clock.system)();
+            (epoch >= system.saturating_add(ahead)).then(|| epoch - system)
         })
         .is_err()
     {
