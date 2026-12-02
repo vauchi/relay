@@ -83,7 +83,7 @@ pub fn cohort_action(store: Option<&CohortStore>, action: &str, payload: Value, 
         return error("not_enabled");
     };
     let answer = match action {
-        "cohort_register" => register(store, payload),
+        "cohort_register" => register(store, payload, now),
         "cohort_write" => write(store, payload, now),
         "cohort_batch" => batch(store, payload, now),
         "cohort_chunk" => chunk(store, payload, now),
@@ -110,9 +110,9 @@ fn parse<T: for<'de> Deserialize<'de>>(payload: Value) -> Result<T, Fault> {
     serde_json::from_value(payload).map_err(|_| Fault::BadRequest)
 }
 
-fn register(store: &CohortStore, payload: Value) -> Result<Value, Fault> {
+fn register(store: &CohortStore, payload: Value, now: u64) -> Result<Value, Fault> {
     let request: RegisterRequest = parse(payload)?;
-    store.register(request.cohort, &device(&request.device)?)?;
+    store.register(request.cohort, &device(&request.device)?, now)?;
     Ok(json!({ "status": "ok" }))
 }
 

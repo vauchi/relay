@@ -18,7 +18,7 @@
 use std::path::Path;
 
 use parking_lot::Mutex;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
 /// ADR-029's window, which ADR-081 keeps.
 pub const RETENTION_SECONDS: u64 = 120 * 86_400;
@@ -184,7 +184,7 @@ impl CohortStore {
         connection.execute_batch(
             "PRAGMA secure_delete = ON;
              CREATE TABLE IF NOT EXISTS cohort_devices (
-                 cohort INTEGER NOT NULL, device BLOB NOT NULL,
+                 cohort INTEGER NOT NULL, device BLOB NOT NULL, enrolled INTEGER,
                  PRIMARY KEY (cohort, device));
              CREATE TABLE IF NOT EXISTS cohort_slots (
                  cohort INTEGER NOT NULL, tier INTEGER NOT NULL,
@@ -197,6 +197,20 @@ impl CohortStore {
              CREATE INDEX IF NOT EXISTS cohort_slots_by_device
                  ON cohort_slots (cohort, device, tier, period);",
         )?;
+        // A file from before enrolment times gains the column with its rows
+        // kept; their NULL is stamped by the next sweep (`sweep_statements`).
+        let enrolled: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('cohort_devices') WHERE name = 'enrolled'",
+            [],
+            |row| row.get(0),
+        )?;
+        if enrolled == 0 {
+            connection.execute_batch("ALTER TABLE cohort_devices ADD COLUMN enrolled INTEGER")?;
+        }
+        connection.execute_batch(
+            "CREATE INDEX IF NOT EXISTS cohort_devices_by_enrolled
+                 ON cohort_devices (enrolled);",
+        )?;
         Ok(Self {
             connection: Mutex::new(connection),
             limits,
@@ -207,7 +221,10 @@ impl CohortStore {
         tier.period_seconds(&self.limits)
     }
 
-    pub fn register(&self, cohort: u32, device: &DeviceKey) -> Result<(), Refused> {
+    /// Enrols `device` in `cohort` at `now` on the relay's clock. Enrolling
+    /// again costs nothing and keeps the first time, so that enrolling
+    /// alone cannot hold a membership past retention.
+    pub fn register(&self, cohort: u32, device: &DeviceKey, now: u64) -> Result<(), Refused> {
         let connection = self.connection.lock();
         if member(&connection, cohort, device)? {
             return Ok(());
@@ -221,8 +238,8 @@ impl CohortStore {
             return Err(Refused::CohortFull);
         }
         connection.execute(
-            "INSERT INTO cohort_devices (cohort, device) VALUES (?1, ?2)",
-            params![cohort, device.0.as_slice()],
+            "INSERT INTO cohort_devices (cohort, device, enrolled) VALUES (?1, ?2, ?3)",
+            params![cohort, device.0.as_slice(), self.minute(now)],
         )?;
         Ok(())
     }
@@ -376,23 +393,21 @@ impl CohortStore {
 
     /// Erases every batch the read path refuses as expired at `now`, and
     /// the membership of each device whose last record goes with it;
-    /// returns how many records went. A device that never wrote keeps
-    /// its membership: membership carries no time to age it by.
+    /// returns how many records went. A device that never wrote goes once
+    /// its enrolment is past retention.
     pub fn expire(&self, now: u64) -> Result<usize, Refused> {
-        let fast = to_sql(first_kept_period(
-            Tier::Fast.period_seconds(&self.limits),
-            now,
-        ));
-        let background = to_sql(first_kept_period(
-            Tier::Background.period_seconds(&self.limits),
-            now,
-        ));
-        let bounds = params![Tier::Fast.code(), fast, Tier::Background.code(), background];
-        let [memberships, records] = sweep_statements();
+        let bounds = self.sweep_bounds(now);
         let mut connection = self.connection.lock();
         let transaction = connection.transaction()?;
-        transaction.execute(&memberships, bounds)?;
-        let erased = transaction.execute(&records, bounds)?;
+        let mut erased = 0;
+        for (index, sql) in sweep_statements().iter().enumerate() {
+            let mut statement = transaction.prepare(sql)?;
+            let count = statement.parameter_count();
+            let changed = statement.execute(params_from_iter(&bounds[..count]))?;
+            if index == RECORDS_STATEMENT {
+                erased = changed;
+            }
+        }
         transaction.commit()?;
         Ok(erased)
     }
@@ -400,24 +415,40 @@ impl CohortStore {
     /// The plan SQLite takes for each statement of a sweep at `now`, one
     /// step per line as `EXPLAIN QUERY PLAN` names it.
     pub fn sweep_plan(&self, now: u64) -> Result<Vec<Vec<String>>, Refused> {
+        let bounds = self.sweep_bounds(now);
         let connection = self.connection.lock();
         let mut plans = Vec::new();
-        for statement in sweep_statements() {
-            let mut explain = connection.prepare(&format!("EXPLAIN QUERY PLAN {statement}"))?;
+        for sql in sweep_statements() {
+            let mut explain = connection.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
+            let count = explain.parameter_count();
             let steps = explain
-                .query_map(
-                    params![
-                        Tier::Fast.code(),
-                        to_sql(now),
-                        Tier::Background.code(),
-                        to_sql(now)
-                    ],
-                    |row| row.get::<_, String>(3),
-                )?
+                .query_map(params_from_iter(&bounds[..count]), |row| {
+                    row.get::<_, String>(3)
+                })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             plans.push(steps);
         }
         Ok(plans)
+    }
+
+    /// ?1 to ?5 of the sweep's statements at `now`: each tier's code and
+    /// first kept period, then the minute `now` falls in.
+    fn sweep_bounds(&self, now: u64) -> [i64; 5] {
+        let first_kept =
+            |tier: Tier| to_sql(first_kept_period(tier.period_seconds(&self.limits), now));
+        [
+            Tier::Fast.code(),
+            first_kept(Tier::Fast),
+            Tier::Background.code(),
+            first_kept(Tier::Background),
+            self.minute(now),
+        ]
+    }
+
+    /// The fast-tier period that holds `now`: an enrolment is kept as long
+    /// as a record written in that minute would be.
+    fn minute(&self, now: u64) -> i64 {
+        to_sql(now / Tier::Fast.period_seconds(&self.limits))
     }
 
     fn published(&self, period: u64, length: u64, now: u64) -> Result<(), Refused> {
@@ -462,12 +493,18 @@ fn member(connection: &Connection, cohort: u32, device: &DeviceKey) -> rusqlite:
 /// A `cohort_slots` row past retention, given each tier's code and first
 /// kept period as ?1 to ?4, and its complement.
 const EXPIRED: &str = "((tier = ?1 AND period < ?2) OR (tier = ?3 AND period < ?4))";
+const RECORDS_STATEMENT: usize = 3;
 const KEPT: &str = "((tier = ?1 AND period >= ?2) OR (tier = ?3 AND period >= ?4))";
 
-/// The sweep's two statements: the memberships of devices among the
-/// expired rows that have no kept row, then the expired rows.
-fn sweep_statements() -> [String; 2] {
+/// The sweep's statements, run in this order in one transaction: stamp
+/// the memberships a file from before enrolment times holds without one;
+/// erase the memberships of devices among the expired rows that have no
+/// kept row; erase those that never wrote, once their enrolment minute is
+/// past retention as a fast record of it would be (?2); erase the expired
+/// rows. Each binds the first of [`CohortStore::sweep_bounds`] it uses.
+fn sweep_statements() -> [String; 4] {
     [
+        "UPDATE cohort_devices SET enrolled = ?5 WHERE enrolled IS NULL".to_string(),
         format!(
             "DELETE FROM cohort_devices
              WHERE (cohort, device) IN (SELECT cohort, device FROM cohort_slots WHERE {EXPIRED})
@@ -475,6 +512,11 @@ fn sweep_statements() -> [String; 2] {
                  WHERE kept.cohort = cohort_devices.cohort
                  AND kept.device = cohort_devices.device AND {KEPT})"
         ),
+        "DELETE FROM cohort_devices WHERE enrolled < ?2
+         AND NOT EXISTS (SELECT 1 FROM cohort_slots AS held
+             WHERE held.cohort = cohort_devices.cohort
+             AND held.device = cohort_devices.device)"
+            .to_string(),
         format!("DELETE FROM cohort_slots WHERE {EXPIRED}"),
     ]
 }
