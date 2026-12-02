@@ -176,6 +176,9 @@ impl CohortStore {
     fn with(connection: Connection, limits: CohortLimits) -> rusqlite::Result<Self> {
         // An erased record is overwritten, not only unlinked: a copy of the
         // file taken after expiry must not hold write history past retention.
+        // It covers what is erased from now on, not pages a file freed before
+        // it was set: no store is deployed and e2e runs `memory`, so no file
+        // is cleaned up, and the first deployment starts from a new file.
         // The two indexes let the sweep reach expired rows and their devices
         // without reading every record under the store's lock.
         connection.execute_batch(
