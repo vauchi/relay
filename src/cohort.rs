@@ -353,20 +353,19 @@ impl CohortStore {
         Ok(bytes)
     }
 
-    /// Erases every batch whose period ended 120 days or more before `now`.
-    pub fn expire(&self, now: u64) -> Result<(), Refused> {
+    /// Erases every batch the read path refuses as expired at `now`, and
+    /// returns how many records went.
+    pub fn expire(&self, now: u64) -> Result<usize, Refused> {
         let connection = self.connection.lock();
+        let mut erased = 0;
         for tier in [Tier::Fast, Tier::Background] {
-            let length = tier.period_seconds(&self.limits);
-            // Period p ends at (p + 1) * length, so it is gone once
-            // p < floor((now - 120 days) / length).
-            let first_kept = now.saturating_sub(RETENTION_SECONDS) / length;
-            connection.execute(
+            let first_kept = first_kept_period(tier.period_seconds(&self.limits), now);
+            erased += connection.execute(
                 "DELETE FROM cohort_slots WHERE tier = ?1 AND period < ?2",
                 params![tier.code(), to_sql(first_kept)],
             )?;
         }
-        Ok(())
+        Ok(erased)
     }
 
     fn published(&self, period: u64, length: u64, now: u64) -> Result<(), Refused> {
@@ -374,7 +373,7 @@ impl CohortStore {
         if now < end {
             return Err(Refused::NotPublished);
         }
-        if now - end >= RETENTION_SECONDS {
+        if period < first_kept_period(length, now) {
             return Err(Refused::Expired);
         }
         Ok(())
@@ -390,6 +389,14 @@ fn member(connection: &Connection, cohort: u32, device: &DeviceKey) -> rusqlite:
         )
         .optional()
         .map(|found| found.is_some())
+}
+
+/// The oldest period of `length` seconds still kept at `now`, the one
+/// boundary of both the read refusal and the erasure. Period p ends at
+/// (p + 1) * length, so it has been over for 120 days once
+/// p < floor((now - 120 days) / length).
+fn first_kept_period(length: u64, now: u64) -> u64 {
+    now.saturating_sub(RETENTION_SECONDS) / length
 }
 
 fn to_sql(value: u64) -> i64 {

@@ -9,13 +9,16 @@
 //! so its effect on storage and metrics is testable without waiting for
 //! an interval (relay-pfc-violations R1).
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use tracing::{info, warn};
 
+use crate::cohort::CohortStore;
 use crate::connection_limit::ConnectionLimiter;
 use crate::forwarding_hints::ForwardingHintStore;
 use crate::metrics::RelayMetrics;
+use crate::ohttp_gateway::UnixClock;
 use crate::rate_limit::RateLimiter;
 use crate::recovery_storage::RecoveryProofStore;
 use crate::storage::BlobStore;
@@ -26,6 +29,10 @@ pub const ESCROW_SWEEP_INTERVAL: Duration = Duration::from_secs(60);
 pub const RECOVERY_SWEEP_INTERVAL: Duration = Duration::from_secs(3600);
 /// Guardian sets expire yearly, so every six hours is ample.
 pub const GUARDIAN_SWEEP_INTERVAL: Duration = Duration::from_secs(21_600);
+/// Cohort batches are kept 120 days; an hour past that is the most an
+/// expired one outlives its refusal, and each sweep scans the store under
+/// its one lock, so it does not run more often.
+pub const COHORT_SWEEP_INTERVAL: Duration = Duration::from_secs(3600);
 /// Rate-limiter buckets are swept every ten minutes…
 pub const RATE_LIMITER_SWEEP_INTERVAL: Duration = Duration::from_secs(600);
 /// …and dropped once idle for half an hour.
@@ -103,6 +110,25 @@ pub fn sweep_recovery_proofs(store: &dyn RecoveryProofStore, metrics: &RelayMetr
     let removed = store.cleanup_expired();
     metrics.recovery_proofs_active.sub(removed as i64);
     removed
+}
+
+/// Erases the cohort records the read path refuses as expired at `now`;
+/// returns how many went.
+pub fn sweep_cohorts(store: &CohortStore, now: u64) -> usize {
+    store.expire(now).unwrap_or_else(|_| {
+        warn!("Cohort expiry failed: store unavailable");
+        0
+    })
+}
+
+/// The cohort sweep `main` runs while a cohort store is configured: at
+/// startup, then every [`COHORT_SWEEP_INTERVAL`], at the time `clock` reads,
+/// the clock the cohort actions answer on.
+pub async fn expire_cohorts(store: Arc<CohortStore>, clock: UnixClock) {
+    run_now_then_every(COHORT_SWEEP_INTERVAL, move || {
+        log_removed("expired cohort records", sweep_cohorts(&store, clock()));
+    })
+    .await;
 }
 
 /// Drops the buckets idle for `max_idle` from every limiter; returns how

@@ -592,6 +592,14 @@ async fn main() {
             },
         ));
 
+        // Mailbox cohorts are an executable specification until
+        // ADR-081 is accepted: off unless RELAY_COHORT_STORE names a
+        // store, which only the end-to-end test does.
+        let cohort_store = open_cohort_store(config.http_api.cohort_store.as_ref());
+        if let Some(store) = cohort_store.clone() {
+            tokio::spawn(maintenance::expire_cohorts(store, gateway_clock.clone()));
+        }
+
         let api_state = HttpApiState {
             storage: storage.clone(),
             blob_ttl: config.blob_ttl(),
@@ -631,10 +639,7 @@ async fn main() {
                     .map_err(|e| warn!("RELAY_CONTENT_ORIGIN '{origin}': {e}; no content proxy"))
                     .ok()
                 }),
-            // Mailbox cohorts are an executable specification until
-            // ADR-081 is accepted: off unless RELAY_COHORT_STORE names a
-            // store, which only the end-to-end test does.
-            cohort_store: open_cohort_store(config.http_api.cohort_store.as_ref()),
+            cohort_store,
         };
 
         #[cfg(feature = "e2e-test-clock")]
