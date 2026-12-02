@@ -271,3 +271,42 @@ fn a_full_cohort_period_is_erased_whole_from_the_in_memory_store() {
         Ok(1)
     );
 }
+
+/// The files in `dir` (the store's file and whatever SQLite leaves beside
+/// it) that hold `needle` anywhere in their bytes.
+fn files_holding(dir: &Path, needle: &[u8]) -> Vec<String> {
+    std::fs::read_dir(dir)
+        .expect("store directory")
+        .map(|entry| entry.expect("directory entry").path())
+        .filter(|path| {
+            std::fs::read(path)
+                .expect("store file")
+                .windows(needle.len())
+                .any(|window| window == needle)
+        })
+        .map(|path| path.display().to_string())
+        .collect()
+}
+
+/// A taken host reads the store's files, not its tables: an erased
+/// record's bytes are overwritten, in the database file and in any file
+/// SQLite keeps beside it, while a kept record's stay.
+// @internal
+#[test]
+fn an_erased_record_leaves_no_bytes_in_the_store_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _path) = file_store(&dir);
+    let erased = vec![0xA7; SizeClass::Notice.record_bytes()];
+    let kept = vec![0xA8; SizeClass::Notice.record_bytes()];
+    write(&store, Tier::Fast, SizeClass::Notice, 0, 0xA7, START);
+    let later = START + 10 * DAY;
+    write(&store, Tier::Fast, SizeClass::Notice, 0, 0xA8, later);
+    let before = files_holding(dir.path(), &erased);
+
+    maintenance::sweep_cohorts(&store, end_of_period(Tier::Fast, START) + RETENTION_SECONDS);
+    drop(store);
+
+    assert!(!before.is_empty(), "the record is on disk before the sweep");
+    assert_eq!(files_holding(dir.path(), &erased), Vec::<String>::new());
+    assert!(!files_holding(dir.path(), &kept).is_empty());
+}
