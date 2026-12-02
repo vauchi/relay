@@ -78,7 +78,7 @@ fn a_membership_goes_with_the_last_record_of_its_device() {
 
 // SPDX-FileCopyrightText: 2026 Mattia Egloff <mattia.egloff@pm.me>
 //
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 /// Maintainer decision (2026-12-02): a membership keeps its enrolment
 /// time, and a device that enrolled and never wrote goes once that time
