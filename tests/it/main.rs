@@ -6,7 +6,9 @@
 
 #[allow(dead_code)]
 mod cohort_batch_tests;
-mod cohort_expiry_tests;
+mod cohort_expiry_membership_tests;
+mod cohort_expiry_records_tests;
+mod cohort_expiry_store_tests;
 mod cohort_ohttp_tests;
 mod common;
 mod config_tests;

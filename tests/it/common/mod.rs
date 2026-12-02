@@ -5,6 +5,7 @@
 //! Common test utilities for relay integration tests.
 
 pub mod anchor_cli;
+pub mod cohort_helpers;
 pub mod http_helpers;
 pub mod mtls;
 pub mod ohttp_helpers;
