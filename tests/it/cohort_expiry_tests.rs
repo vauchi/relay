@@ -626,3 +626,28 @@ fn an_unexpired_cohort_reads_right_among_many_expired_rows() {
     assert_eq!(before, (3, 1, kept.clone()));
     assert_eq!(after, (3, 1, kept));
 }
+
+/// Periods are stored as SQLite integers, which top out at `i64::MAX`:
+/// with one-second periods at the end of `u64` time, the read path and
+/// the sweep must still draw the same line. No real clock reaches it.
+// @internal
+#[test]
+fn the_sweep_and_the_read_agree_on_a_period_at_the_sqlite_integer_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cohorts.sqlite3");
+    let mut one_second = limits();
+    one_second.fast_period_seconds = 1;
+    let store = CohortStore::open(&path, one_second).expect("file store");
+    store.register(COHORT, &device(0)).expect("registered");
+    let at = i64::MAX as u64;
+    write(&store, Tier::Fast, SizeClass::Notice, 0, 0xE7, at);
+
+    let read = store.batch(COHORT, Tier::Fast, SizeClass::Notice, at, u64::MAX);
+    maintenance::sweep_cohorts(&store, u64::MAX);
+    let held = records_on_disk(&path);
+
+    match read {
+        Ok(batch) => assert_eq!((batch.records, held), (1, 1), "served, so kept"),
+        Err(refused) => assert_eq!((refused, held), (Refused::Expired, 0), "refused, so erased"),
+    }
+}
