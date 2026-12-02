@@ -174,8 +174,11 @@ impl CohortStore {
     }
 
     fn with(connection: Connection, limits: CohortLimits) -> rusqlite::Result<Self> {
+        // An erased record is overwritten, not only unlinked: a copy of the
+        // file taken after expiry must not hold write history past retention.
         connection.execute_batch(
-            "CREATE TABLE IF NOT EXISTS cohort_devices (
+            "PRAGMA secure_delete = ON;
+             CREATE TABLE IF NOT EXISTS cohort_devices (
                  cohort INTEGER NOT NULL, device BLOB NOT NULL,
                  PRIMARY KEY (cohort, device));
              CREATE TABLE IF NOT EXISTS cohort_slots (
