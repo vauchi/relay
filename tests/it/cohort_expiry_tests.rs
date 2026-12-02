@@ -544,58 +544,64 @@ fn a_store_file_from_before_enrolment_times_keeps_its_members_for_a_full_retenti
     assert!(CohortStore::open(&path, limits()).is_ok(), "opens again");
 }
 
-/// A captured `tracing` writer, for what the sweep logs.
-#[derive(Clone, Default)]
-struct Captured(Arc<std::sync::Mutex<Vec<u8>>>);
+/// What an operator reads of a sweep is made from its two counts alone:
+/// the function is given nothing else, and says nothing of an empty sweep.
+// @internal
+#[test]
+fn the_sweep_log_line_is_made_of_its_counts_alone() {
+    let line: fn(usize, usize) -> Option<String> = maintenance::cohort_sweep_log;
 
-impl std::io::Write for Captured {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().expect("log buffer").extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
+    assert_eq!(line(0, 0), None);
+    assert_eq!(
+        line(3, 1).as_deref(),
+        Some("Cleaned up 3 expired cohort records and 1 expired cohort memberships")
+    );
+    assert!(line(0, 2).is_some());
+    assert!(line(2, 0).is_some());
 }
 
-/// What an operator reads of a sweep that erases a membership and a
-/// record: counts, never the enrolment time or the period it names.
+/// A sweep of a store marked with a distinctive cohort, key and enrolment
+/// time: its log line's only numbers are what it erased.
 // @internal
-#[tokio::test(start_paused = true)]
-async fn the_sweep_logs_no_enrolment_time() {
-    let log = Captured::default();
-    let writer = log.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(move || writer.clone())
-        .with_ansi(false)
-        .without_time()
-        .with_max_level(tracing::Level::TRACE)
-        .finish();
-    let _logging = tracing::subscriber::set_default(subscriber);
-    let dir = tempfile::tempdir().unwrap();
-    let (store, _path) = enrolled_store(&dir, ENROLLED);
+#[test]
+fn the_sweep_log_line_of_a_marked_store_names_no_cohort_key_or_time() {
+    let marked_cohort: u32 = 987_654_321;
+    let store = CohortStore::in_memory(limits()).expect("in-memory store");
+    let who = marked_device();
+    store
+        .register(marked_cohort, &who, ENROLLED)
+        .expect("registered");
+    store
+        .write(
+            marked_cohort,
+            &who,
+            Tier::Fast,
+            SizeClass::Notice,
+            0,
+            &vec![0x5A; SizeClass::Notice.record_bytes()],
+            ENROLLED,
+        )
+        .expect("stored");
     store
         .register(COHORT, &device(0), ENROLLED)
         .expect("registered");
-    write(&store, Tier::Fast, SizeClass::Notice, 0, 0x41, ENROLLED);
     let boundary = end_of_period(Tier::Fast, ENROLLED) + RETENTION_SECONDS;
-    let (_clock, unix_clock) = settable_clock(boundary);
 
-    let task = tokio::spawn(maintenance::expire_cohorts(store, unix_clock));
-    tokio::task::yield_now().await;
-    task.abort();
-    let logged = String::from_utf8(log.0.lock().expect("log buffer").clone()).expect("utf-8");
+    let erased = store.expire(boundary).expect("swept");
+    let line = maintenance::cohort_sweep_log(erased.records, erased.memberships).expect("a line");
 
+    assert_eq!((erased.records, erased.memberships), (1, 2));
+    let numbers: Vec<&str> = line
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|run| !run.is_empty())
+        .collect();
+    assert_eq!(numbers, vec!["1", "2"], "{line}");
     assert!(
-        logged.contains("Cleaned up 1 expired cohort records"),
-        "{logged}"
+        line.chars().all(|c| c.is_ascii_alphanumeric() || c == ' '),
+        "{line}"
     );
-    let minute = ENROLLED / Tier::Fast.period_seconds(&limits());
-    for time in [ENROLLED, minute] {
-        assert!(!logged.contains(&time.to_string()), "{logged}");
-    }
 }
+
 /// Core enrols before every round of writes, so a device back after its
 /// records expired enrols again as a new one would, and the places an
 /// expired cohort held go back to it.
