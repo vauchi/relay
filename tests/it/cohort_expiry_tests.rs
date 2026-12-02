@@ -310,3 +310,143 @@ fn an_erased_record_leaves_no_bytes_in_the_store_files() {
     assert_eq!(files_holding(dir.path(), &erased), Vec::<String>::new());
     assert!(!files_holding(dir.path(), &kept).is_empty());
 }
+
+/// A device key whose bytes are recognisable in the store's files.
+fn marked_device() -> DeviceKey {
+    DeviceKey::from_bytes([0x5A; 32])
+}
+
+fn write_as(
+    store: &CohortStore,
+    who: &DeviceKey,
+    tier: Tier,
+    byte: u8,
+    now: u64,
+) -> Result<vauchi_relay::cohort::Written, Refused> {
+    store.write(
+        COHORT,
+        who,
+        tier,
+        SizeClass::Notice,
+        0,
+        &vec![byte; SizeClass::Notice.record_bytes()],
+        now,
+    )
+}
+
+fn members_on_disk(path: &Path) -> i64 {
+    rusqlite::Connection::open(path)
+        .expect("store file")
+        .query_row("SELECT COUNT(*) FROM cohort_devices", [], |row| row.get(0))
+        .expect("count")
+}
+
+/// Maintainer decision (2026-12-02): a membership goes when the device's
+/// last record expires. One record still inside retention, in either
+/// tier, keeps it.
+// @internal
+#[test]
+fn a_membership_is_kept_while_any_of_its_records_is_inside_retention() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, path) = file_store(&dir);
+    let who = marked_device();
+    store.register(COHORT, &who).expect("registered");
+    write_as(&store, &who, Tier::Fast, 0x61, START).expect("stored");
+    let later = START + 10 * DAY;
+    write_as(&store, &who, Tier::Background, 0x62, later).expect("stored");
+    let boundary = end_of_period(Tier::Fast, START) + RETENTION_SECONDS;
+
+    assert_eq!(maintenance::sweep_cohorts(&store, boundary), 1);
+
+    assert_eq!(members_on_disk(&path), 2, "device 0 and the marked one");
+    assert_eq!(
+        write_as(&store, &who, Tier::Fast, 0x63, boundary),
+        Ok(vauchi_relay::cohort::Written::Stored)
+    );
+}
+
+// @internal
+#[test]
+fn a_membership_goes_with_the_last_record_of_its_device() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, path) = file_store(&dir);
+    let who = marked_device();
+    store.register(COHORT, &who).expect("registered");
+    write_as(&store, &who, Tier::Fast, 0x71, START).expect("stored");
+    let later = START + 10 * DAY;
+    write(&store, Tier::Fast, SizeClass::Notice, 0, 0x72, later);
+    let boundary = end_of_period(Tier::Fast, START) + RETENTION_SECONDS;
+
+    maintenance::sweep_cohorts(&store, boundary - 1);
+    let on_the_last_day = members_on_disk(&path);
+    maintenance::sweep_cohorts(&store, boundary);
+    let past_retention = members_on_disk(&path);
+    let write_after = write_as(&store, &who, Tier::Fast, 0x73, boundary);
+    drop(store);
+
+    assert_eq!(on_the_last_day, 2);
+    assert_eq!(
+        past_retention, 1,
+        "device 0 still has a record inside retention"
+    );
+    assert_eq!(write_after, Err(Refused::NotInCohort));
+    assert_eq!(
+        files_holding(dir.path(), &[0x5A; 32]),
+        Vec::<String>::new(),
+        "the device key outlives its last record on disk"
+    );
+}
+
+/// Membership carries no time, so the sweep cannot age a device that
+/// enrolled and never wrote; it keeps it, as before, which also spares a
+/// device the moment between its enrolment and its first write.
+// @internal
+#[test]
+fn a_device_that_enrolled_and_never_wrote_keeps_its_membership() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, path) = file_store(&dir);
+
+    maintenance::sweep_cohorts(&store, u64::MAX);
+
+    assert_eq!(members_on_disk(&path), 1);
+    write(&store, Tier::Fast, SizeClass::Notice, 0, 0x81, START);
+}
+
+/// Core enrols before every round of writes, so a device back after its
+/// records expired enrols again as a new one would, and the places an
+/// expired cohort held go back to it.
+// @internal
+#[test]
+fn a_returning_device_enrols_again_and_an_expired_cohort_has_its_places_back() {
+    let limits = limits();
+    let store = CohortStore::in_memory(limits.clone()).expect("in-memory store");
+    for index in 0..limits.devices {
+        store.register(COHORT, &device(index)).expect("room");
+        write_as(&store, &device(index), Tier::Fast, 0x91, START).expect("stored");
+    }
+    assert_eq!(
+        store.register(COHORT, &marked_device()),
+        Err(Refused::CohortFull)
+    );
+    let boundary = end_of_period(Tier::Fast, START) + RETENTION_SECONDS;
+
+    maintenance::sweep_cohorts(&store, boundary);
+
+    assert_eq!(store.register(COHORT, &marked_device()), Ok(()));
+    assert_eq!(
+        write_as(&store, &device(0), Tier::Fast, 0x92, boundary),
+        Err(Refused::NotInCohort)
+    );
+    assert_eq!(store.register(COHORT, &device(0)), Ok(()));
+    assert_eq!(
+        write_as(&store, &device(0), Tier::Fast, 0x92, boundary),
+        Ok(vauchi_relay::cohort::Written::Stored)
+    );
+    let published = end_of_period(Tier::Fast, boundary);
+    assert_eq!(
+        store
+            .batch(COHORT, Tier::Fast, SizeClass::Notice, boundary, published)
+            .map(|batch| batch.records),
+        Ok(1)
+    );
+}
