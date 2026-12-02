@@ -306,14 +306,9 @@ impl CohortStore {
     ) -> Result<Batch, Refused> {
         let length = tier.period_seconds(&self.limits);
         let period = at / length;
+        let connection = self.connection.lock();
         self.published(period, length, now)?;
-        let records: i64 = self.connection.lock().query_row(
-            "SELECT COUNT(*) FROM cohort_slots WHERE cohort = ?1 AND tier = ?2 AND class = ?3
-             AND period = ?4",
-            params![cohort, tier.code(), class.code(), to_sql(period)],
-            |row| row.get(0),
-        )?;
-        let records = usize::try_from(records).unwrap_or(0);
+        let records = records_in(&connection, cohort, tier, class, period)?;
         Ok(Batch {
             cohort,
             tier,
@@ -328,12 +323,25 @@ impl CohortStore {
     /// in the order of their bytes, which says nothing of who wrote them
     /// or when.
     pub fn chunk(&self, batch: &Batch, index: usize, now: u64) -> Result<Vec<u8>, Refused> {
+        let connection = self.connection.lock();
         self.published(batch.period, batch.tier.period_seconds(&self.limits), now)?;
         if index >= batch.chunks {
             return Err(Refused::NoSuchChunk);
         }
+        // A published batch loses records only to expiry, which takes them
+        // all: fewer than `batch` counted means a sweep ran since, whatever
+        // clock this read was given, and padding would pass them off as empty.
+        if records_in(
+            &connection,
+            batch.cohort,
+            batch.tier,
+            batch.class,
+            batch.period,
+        )? < batch.records
+        {
+            return Err(Refused::Expired);
+        }
         let per_chunk = CHUNK_BYTES / batch.class.record_bytes();
-        let connection = self.connection.lock();
         let mut statement = connection.prepare(
             "SELECT record FROM cohort_slots WHERE cohort = ?1 AND tier = ?2 AND class = ?3
              AND period = ?4 ORDER BY record LIMIT ?5 OFFSET ?6",
@@ -397,6 +405,22 @@ impl CohortStore {
         }
         Ok(())
     }
+}
+
+fn records_in(
+    connection: &Connection,
+    cohort: u32,
+    tier: Tier,
+    class: SizeClass,
+    period: u64,
+) -> rusqlite::Result<usize> {
+    let records: i64 = connection.query_row(
+        "SELECT COUNT(*) FROM cohort_slots WHERE cohort = ?1 AND tier = ?2 AND class = ?3
+         AND period = ?4",
+        params![cohort, tier.code(), class.code(), to_sql(period)],
+        |row| row.get(0),
+    )?;
+    Ok(usize::try_from(records).unwrap_or(0))
 }
 
 fn member(connection: &Connection, cohort: u32, device: &DeviceKey) -> rusqlite::Result<bool> {
