@@ -479,9 +479,11 @@ fn sweep_statements() -> [String; 2] {
 /// The oldest period of `length` seconds still kept at `now`, the one
 /// boundary of both the read refusal and the erasure. Period p ends at
 /// (p + 1) * length, so it has been over for 120 days once
-/// p < floor((now - 120 days) / length).
+/// p < floor((now - 120 days) / length). Capped at `i64::MAX`, where
+/// `to_sql` stores every later period, so that the sweep's `period < ?`
+/// and the read's comparison agree there too.
 fn first_kept_period(length: u64, now: u64) -> u64 {
-    now.saturating_sub(RETENTION_SECONDS) / length
+    (now.saturating_sub(RETENTION_SECONDS) / length).min(i64::MAX.unsigned_abs())
 }
 
 fn to_sql(value: u64) -> i64 {
