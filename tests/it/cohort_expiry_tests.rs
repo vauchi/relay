@@ -61,7 +61,9 @@ fn records_on_disk(path: &Path) -> i64 {
 fn file_store(dir: &tempfile::TempDir) -> (Arc<CohortStore>, std::path::PathBuf) {
     let path = dir.path().join("cohorts.sqlite3");
     let store = CohortStore::open(&path, limits()).expect("file store");
-    store.register(COHORT, &device(0)).expect("registered");
+    store
+        .register(COHORT, &device(0), START)
+        .expect("registered");
     (Arc::new(store), path)
 }
 
@@ -235,7 +237,9 @@ fn a_full_cohort_period_is_erased_whole_from_the_in_memory_store() {
     let mut written = 0;
     for index in 0..limits.devices {
         let who = device(index);
-        store.register(COHORT, &who).expect("room in the cohort");
+        store
+            .register(COHORT, &who, START)
+            .expect("room in the cohort");
         for class in [SizeClass::Notice, SizeClass::Content] {
             for slot in 0..limits.slots(Tier::Fast, class) {
                 store
@@ -254,7 +258,7 @@ fn a_full_cohort_period_is_erased_whole_from_the_in_memory_store() {
         }
     }
     assert_eq!(
-        store.register(COHORT, &device(limits.devices)),
+        store.register(COHORT, &device(limits.devices), START),
         Err(Refused::CohortFull)
     );
     let next = end_of_period(Tier::Fast, START);
@@ -350,7 +354,7 @@ fn a_membership_is_kept_while_any_of_its_records_is_inside_retention() {
     let dir = tempfile::tempdir().unwrap();
     let (store, path) = file_store(&dir);
     let who = marked_device();
-    store.register(COHORT, &who).expect("registered");
+    store.register(COHORT, &who, START).expect("registered");
     write_as(&store, &who, Tier::Fast, 0x61, START).expect("stored");
     let later = START + 10 * DAY;
     write_as(&store, &who, Tier::Background, 0x62, later).expect("stored");
@@ -358,7 +362,11 @@ fn a_membership_is_kept_while_any_of_its_records_is_inside_retention() {
 
     assert_eq!(maintenance::sweep_cohorts(&store, boundary), 1);
 
-    assert_eq!(members_on_disk(&path), 2, "device 0 and the marked one");
+    assert_eq!(
+        members_on_disk(&path),
+        1,
+        "the marked one; device 0 enrolled at START and never wrote"
+    );
     assert_eq!(
         write_as(&store, &who, Tier::Fast, 0x63, boundary),
         Ok(vauchi_relay::cohort::Written::Stored)
@@ -371,7 +379,7 @@ fn a_membership_goes_with_the_last_record_of_its_device() {
     let dir = tempfile::tempdir().unwrap();
     let (store, path) = file_store(&dir);
     let who = marked_device();
-    store.register(COHORT, &who).expect("registered");
+    store.register(COHORT, &who, START).expect("registered");
     write_as(&store, &who, Tier::Fast, 0x71, START).expect("stored");
     let later = START + 10 * DAY;
     write(&store, Tier::Fast, SizeClass::Notice, 0, 0x72, later);
@@ -397,21 +405,197 @@ fn a_membership_goes_with_the_last_record_of_its_device() {
     );
 }
 
-/// Membership carries no time, so the sweep cannot age a device that
-/// enrolled and never wrote; it keeps it, as before, which also spares a
-/// device the moment between its enrolment and its first write.
-// @internal
-#[test]
-fn a_device_that_enrolled_and_never_wrote_keeps_its_membership() {
-    let dir = tempfile::tempdir().unwrap();
-    let (store, path) = file_store(&dir);
+// SPDX-FileCopyrightText: 2026 Mattia Egloff <mattia.egloff@pm.me>
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
 
-    maintenance::sweep_cohorts(&store, u64::MAX);
-
-    assert_eq!(members_on_disk(&path), 1);
-    write(&store, Tier::Fast, SizeClass::Notice, 0, 0x81, START);
+/// A store holding only the marked device, enrolled at `at`.
+fn enrolled_store(dir: &tempfile::TempDir, at: u64) -> (Arc<CohortStore>, std::path::PathBuf) {
+    let path = dir.path().join("cohorts.sqlite3");
+    let store = CohortStore::open(&path, limits()).expect("file store");
+    store
+        .register(COHORT, &marked_device(), at)
+        .expect("registered");
+    (Arc::new(store), path)
 }
 
+/// The store keeps the minute of enrolment, the fast period of the relay
+/// clock, which SQLite writes as a 32-bit big-endian integer.
+fn enrolment_bytes(at: u64) -> [u8; 4] {
+    u32::try_from(at / Tier::Fast.period_seconds(&limits()))
+        .expect("a 32-bit period")
+        .to_be_bytes()
+}
+
+const ENROLLED: u64 = START + 4_321;
+
+/// Maintainer decision (2026-12-02): a membership keeps its enrolment
+/// time, and a device that enrolled and never wrote goes once that time
+/// is past retention, where a record written in the same minute would
+/// go. Driven by the sweep `main` runs, on the relay's clock.
+// @internal
+#[tokio::test(start_paused = true)]
+async fn a_device_that_enrolled_and_never_wrote_goes_once_its_enrolment_is_past_retention() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, path) = enrolled_store(&dir, ENROLLED);
+    let boundary = end_of_period(Tier::Fast, ENROLLED) + RETENTION_SECONDS;
+    let stamp_on_disk = !files_holding(dir.path(), &enrolment_bytes(ENROLLED)).is_empty();
+    let (clock, unix_clock) = settable_clock(boundary - 1);
+
+    let task = tokio::spawn(maintenance::expire_cohorts(store.clone(), unix_clock));
+    tokio::task::yield_now().await;
+    let on_the_last_second = members_on_disk(&path);
+    clock.store(boundary, Ordering::SeqCst);
+    after_the_next_sweep().await;
+    let past_retention = members_on_disk(&path);
+    task.abort();
+
+    assert!(stamp_on_disk, "the enrolment time is stored");
+    assert_eq!(on_the_last_second, 1);
+    assert_eq!(past_retention, 0);
+    assert_eq!(
+        files_holding(dir.path(), &enrolment_bytes(ENROLLED)),
+        Vec::<String>::new(),
+        "the enrolment time outlives its membership on disk"
+    );
+    assert_eq!(files_holding(dir.path(), &[0x5A; 32]), Vec::<String>::new());
+}
+
+/// A repeat enrolment is free and keeps the first time, so registering
+/// alone cannot hold a membership past retention without writing.
+// @internal
+#[test]
+fn enrolling_again_does_not_move_the_enrolment_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, path) = enrolled_store(&dir, ENROLLED);
+    let boundary = end_of_period(Tier::Fast, ENROLLED) + RETENTION_SECONDS;
+
+    assert_eq!(
+        store.register(COHORT, &marked_device(), boundary - 10),
+        Ok(())
+    );
+    maintenance::sweep_cohorts(&store, boundary);
+
+    assert_eq!(members_on_disk(&path), 0);
+}
+
+/// Erased for want of writes, a device enrols again as a new one would,
+/// writes, and is then kept by its record.
+// @internal
+#[test]
+fn a_device_erased_for_never_writing_enrols_again_and_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, path) = enrolled_store(&dir, ENROLLED);
+    let boundary = end_of_period(Tier::Fast, ENROLLED) + RETENTION_SECONDS;
+    maintenance::sweep_cohorts(&store, boundary);
+    let who = marked_device();
+    let refused = write_as(&store, &who, Tier::Fast, 0x51, boundary);
+
+    assert_eq!(store.register(COHORT, &who, boundary), Ok(()));
+    let written = write_as(&store, &who, Tier::Fast, 0x52, boundary);
+    maintenance::sweep_cohorts(&store, boundary + DAY);
+
+    assert_eq!(refused, Err(Refused::NotInCohort));
+    assert_eq!(written, Ok(vauchi_relay::cohort::Written::Stored));
+    assert_eq!(members_on_disk(&path), 1);
+}
+
+/// A file written before memberships kept a time opens with its rows,
+/// and an old row is not erased at once: the first sweep after the open
+/// takes its clock as the row's enrolment time.
+// @internal
+#[test]
+fn a_store_file_from_before_enrolment_times_keeps_its_members_for_a_full_retention() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cohorts.sqlite3");
+    let old = rusqlite::Connection::open(&path).expect("old file");
+    old.execute_batch(
+        "CREATE TABLE cohort_devices (
+             cohort INTEGER NOT NULL, device BLOB NOT NULL,
+             PRIMARY KEY (cohort, device));
+         CREATE TABLE cohort_slots (
+             cohort INTEGER NOT NULL, tier INTEGER NOT NULL,
+             class INTEGER NOT NULL, period INTEGER NOT NULL,
+             device BLOB NOT NULL, slot INTEGER NOT NULL,
+             record BLOB NOT NULL, replaced INTEGER NOT NULL,
+             PRIMARY KEY (cohort, tier, class, period, device, slot));",
+    )
+    .expect("old schema");
+    old.execute(
+        "INSERT INTO cohort_devices (cohort, device) VALUES (?1, ?2)",
+        rusqlite::params![COHORT, [0x5Au8; 32].as_slice()],
+    )
+    .expect("old member");
+    drop(old);
+    let store = CohortStore::open(&path, limits()).expect("opens the old file");
+    let opened = START + 365 * DAY;
+    let boundary = end_of_period(Tier::Fast, opened) + RETENTION_SECONDS;
+
+    maintenance::sweep_cohorts(&store, opened);
+    let after_the_first_sweep = members_on_disk(&path);
+    maintenance::sweep_cohorts(&store, boundary - 1);
+    let on_the_last_second = members_on_disk(&path);
+    maintenance::sweep_cohorts(&store, boundary);
+
+    assert_eq!(after_the_first_sweep, 1);
+    assert_eq!(on_the_last_second, 1);
+    assert_eq!(members_on_disk(&path), 0);
+    drop(store);
+    assert!(CohortStore::open(&path, limits()).is_ok(), "opens again");
+}
+
+/// A captured `tracing` writer, for what the sweep logs.
+#[derive(Clone, Default)]
+struct Captured(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Captured {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().expect("log buffer").extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// What an operator reads of a sweep that erases a membership and a
+/// record: counts, never the enrolment time or the period it names.
+// @internal
+#[tokio::test(start_paused = true)]
+async fn the_sweep_logs_no_enrolment_time() {
+    let log = Captured::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(move || writer.clone())
+        .with_ansi(false)
+        .without_time()
+        .with_max_level(tracing::Level::TRACE)
+        .finish();
+    let _logging = tracing::subscriber::set_default(subscriber);
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _path) = enrolled_store(&dir, ENROLLED);
+    store
+        .register(COHORT, &device(0), ENROLLED)
+        .expect("registered");
+    write(&store, Tier::Fast, SizeClass::Notice, 0, 0x41, ENROLLED);
+    let boundary = end_of_period(Tier::Fast, ENROLLED) + RETENTION_SECONDS;
+    let (_clock, unix_clock) = settable_clock(boundary);
+
+    let task = tokio::spawn(maintenance::expire_cohorts(store, unix_clock));
+    tokio::task::yield_now().await;
+    task.abort();
+    let logged = String::from_utf8(log.0.lock().expect("log buffer").clone()).expect("utf-8");
+
+    assert!(
+        logged.contains("Cleaned up 1 expired cohort records"),
+        "{logged}"
+    );
+    let minute = ENROLLED / Tier::Fast.period_seconds(&limits());
+    for time in [ENROLLED, minute] {
+        assert!(!logged.contains(&time.to_string()), "{logged}");
+    }
+}
 /// Core enrols before every round of writes, so a device back after its
 /// records expired enrols again as a new one would, and the places an
 /// expired cohort held go back to it.
@@ -421,23 +605,23 @@ fn a_returning_device_enrols_again_and_an_expired_cohort_has_its_places_back() {
     let limits = limits();
     let store = CohortStore::in_memory(limits.clone()).expect("in-memory store");
     for index in 0..limits.devices {
-        store.register(COHORT, &device(index)).expect("room");
+        store.register(COHORT, &device(index), START).expect("room");
         write_as(&store, &device(index), Tier::Fast, 0x91, START).expect("stored");
     }
     assert_eq!(
-        store.register(COHORT, &marked_device()),
+        store.register(COHORT, &marked_device(), START),
         Err(Refused::CohortFull)
     );
     let boundary = end_of_period(Tier::Fast, START) + RETENTION_SECONDS;
 
     maintenance::sweep_cohorts(&store, boundary);
 
-    assert_eq!(store.register(COHORT, &marked_device()), Ok(()));
+    assert_eq!(store.register(COHORT, &marked_device(), boundary), Ok(()));
     assert_eq!(
         write_as(&store, &device(0), Tier::Fast, 0x92, boundary),
         Err(Refused::NotInCohort)
     );
-    assert_eq!(store.register(COHORT, &device(0)), Ok(()));
+    assert_eq!(store.register(COHORT, &device(0), boundary), Ok(()));
     assert_eq!(
         write_as(&store, &device(0), Tier::Fast, 0x92, boundary),
         Ok(vauchi_relay::cohort::Written::Stored)
@@ -458,7 +642,9 @@ fn a_returning_device_enrols_again_and_an_expired_cohort_has_its_places_back() {
 #[test]
 fn a_chunk_of_a_batch_whose_records_were_erased_is_refused_as_expired() {
     let store = CohortStore::in_memory(limits()).expect("in-memory store");
-    store.register(COHORT, &device(0)).expect("registered");
+    store
+        .register(COHORT, &device(0), START)
+        .expect("registered");
     write(&store, Tier::Fast, SizeClass::Notice, 0, 0xA1, START);
     let end = end_of_period(Tier::Fast, START);
     let batch = store
@@ -490,7 +676,7 @@ fn a_write_racing_the_sweep_never_leaves_a_record_without_its_membership() {
     let who = marked_device();
     for _ in 0..200 {
         let store = CohortStore::in_memory(limits()).expect("in-memory store");
-        store.register(COHORT, &who).expect("registered");
+        store.register(COHORT, &who, START).expect("registered");
         write_as(&store, &who, Tier::Fast, 0xB1, START).expect("stored");
         let start = std::sync::Barrier::new(2);
 
@@ -554,8 +740,7 @@ fn the_sweep_reaches_expired_rows_without_scanning_the_records() {
     assert!(!plans.is_empty());
     for plan in &plans {
         assert!(
-            plan.iter()
-                .all(|step| !step.starts_with("SCAN cohort_slots")),
+            plan.iter().all(|step| !step.starts_with("SCAN ")),
             "{plan:?}"
         );
     }
@@ -569,7 +754,7 @@ fn an_unexpired_cohort_reads_right_among_many_expired_rows() {
     let limits = limits();
     let store = CohortStore::in_memory(limits.clone()).expect("in-memory store");
     for index in 0..limits.devices {
-        store.register(COHORT, &device(index)).expect("room");
+        store.register(COHORT, &device(index), START).expect("room");
         for slot in 0..limits.slots(Tier::Fast, SizeClass::Notice) {
             store
                 .write(
@@ -589,7 +774,7 @@ fn an_unexpired_cohort_reads_right_among_many_expired_rows() {
     let mut kept = Vec::new();
     for byte in [0xD3u8, 0xD1, 0xD2] {
         let who = DeviceKey::from_bytes([byte; 32]);
-        store.register(other, &who).expect("room");
+        store.register(other, &who, START).expect("room");
         let record = vec![byte; SizeClass::Notice.record_bytes()];
         store
             .write(
@@ -638,7 +823,9 @@ fn the_sweep_and_the_read_agree_on_a_period_at_the_sqlite_integer_limit() {
     let mut one_second = limits();
     one_second.fast_period_seconds = 1;
     let store = CohortStore::open(&path, one_second).expect("file store");
-    store.register(COHORT, &device(0)).expect("registered");
+    store
+        .register(COHORT, &device(0), START)
+        .expect("registered");
     let at = i64::MAX as u64;
     write(&store, Tier::Fast, SizeClass::Notice, 0, 0xE7, at);
 

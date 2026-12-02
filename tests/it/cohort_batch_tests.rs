@@ -68,7 +68,7 @@ fn read_whole(store: &CohortStore, batch: &Batch, now: u64) -> Vec<Vec<u8>> {
 
 fn register(store: &CohortStore, who: u8) {
     store
-        .register(COHORT, &device(who))
+        .register(COHORT, &device(who), START)
         .expect("room in the cohort");
 }
 
@@ -318,13 +318,13 @@ fn a_cohort_refuses_writers_beyond_its_device_limit() {
                 .try_into()
                 .expect("32 bytes"),
         );
-        store.register(COHORT, &key).expect("room");
+        store.register(COHORT, &key, START).expect("room");
         store
-            .register(COHORT, &key)
+            .register(COHORT, &key, START)
             .expect("registering again costs nothing");
     }
     assert_eq!(
-        store.register(COHORT, &device(0xFF)),
+        store.register(COHORT, &device(0xFF), START),
         Err(Refused::CohortFull)
     );
     assert_eq!(
@@ -340,7 +340,7 @@ fn a_cohort_refuses_writers_beyond_its_device_limit() {
         Err(Refused::NotInCohort)
     );
     assert_eq!(
-        store.register(COHORT + 1, &device(0xFF)),
+        store.register(COHORT + 1, &device(0xFF), START),
         Ok(()),
         "another cohort has room"
     );
