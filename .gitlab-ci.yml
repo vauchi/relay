@@ -21,7 +21,7 @@
 # Shared templates + GitLab Ultimate Templates
 include:
   - project: 'vauchi/scripts'
-    ref: ci-templates-v2026.11.32
+    ref: ci-templates-v2026.12.03
     file:
       - '/ci-templates/rust-base.yml'
       - '/ci-templates/allow-git.yml'
@@ -64,7 +64,7 @@ stages:
 variables:
   # Advisory exceptions come from deny.toml (scripts!803,
   # vauchi/private#1277); must match the include ref above.
-  VAUCHI_SCRIPTS_REF: "ci-templates-v2026.11.32"
+  VAUCHI_SCRIPTS_REF: "ci-templates-v2026.12.03"
   # Container scanning for relay image
   # SAST/DS/SECRET_DETECTION excluded paths inherit from shared security.yml
   # (template defaults are more restrictive than relay's previous "target/" only)
