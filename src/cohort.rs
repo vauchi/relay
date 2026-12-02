@@ -358,17 +358,32 @@ impl CohortStore {
     }
 
     /// Erases every batch the read path refuses as expired at `now`, and
-    /// returns how many records went.
+    /// the membership of each device whose last record goes with it;
+    /// returns how many records went. A device that never wrote keeps
+    /// its membership: membership carries no time to age it by.
     pub fn expire(&self, now: u64) -> Result<usize, Refused> {
-        let connection = self.connection.lock();
-        let mut erased = 0;
-        for tier in [Tier::Fast, Tier::Background] {
-            let first_kept = first_kept_period(tier.period_seconds(&self.limits), now);
-            erased += connection.execute(
-                "DELETE FROM cohort_slots WHERE tier = ?1 AND period < ?2",
-                params![tier.code(), to_sql(first_kept)],
-            )?;
-        }
+        let fast = to_sql(first_kept_period(
+            Tier::Fast.period_seconds(&self.limits),
+            now,
+        ));
+        let background = to_sql(first_kept_period(
+            Tier::Background.period_seconds(&self.limits),
+            now,
+        ));
+        let bounds = params![Tier::Fast.code(), fast, Tier::Background.code(), background];
+        let mut connection = self.connection.lock();
+        let transaction = connection.transaction()?;
+        transaction.execute(
+            &format!(
+                "DELETE FROM cohort_devices WHERE (cohort, device) IN (
+                     SELECT cohort, device FROM cohort_slots GROUP BY cohort, device
+                     HAVING MIN({EXPIRED}) = 1)"
+            ),
+            bounds,
+        )?;
+        let erased =
+            transaction.execute(&format!("DELETE FROM cohort_slots WHERE {EXPIRED}"), bounds)?;
+        transaction.commit()?;
         Ok(erased)
     }
 
@@ -394,6 +409,10 @@ fn member(connection: &Connection, cohort: u32, device: &DeviceKey) -> rusqlite:
         .optional()
         .map(|found| found.is_some())
 }
+
+/// A `cohort_slots` row past retention, given each tier's code and first
+/// kept period as ?1 to ?4.
+const EXPIRED: &str = "((tier = ?1 AND period < ?2) OR (tier = ?3 AND period < ?4))";
 
 /// The oldest period of `length` seconds still kept at `now`, the one
 /// boundary of both the read refusal and the erasure. Period p ends at
