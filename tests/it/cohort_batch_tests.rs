@@ -4,8 +4,8 @@
 
 //! The relay's half of mailbox cohorts (ADR-081, proposed; vauchi/private#1281):
 //! fixed slots per device and period, batches published whole when their
-//! period ends, read in fixed-size chunks, kept 120 days. No route serves
-//! this yet.
+//! period ends, read in fixed-size chunks, kept 120 days. The OHTTP route
+//! that serves them is in `cohort_ohttp_tests`.
 
 use vauchi_relay::cohort::{
     Batch, CHUNK_BYTES, CohortLimits, CohortStore, DeviceKey, RETENTION_SECONDS, Refused,

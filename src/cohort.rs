@@ -8,8 +8,9 @@
 //! the period ends, which every member downloads whole, in fixed-size
 //! chunks.
 //!
-//! An executable specification: no route serves it, and its figures are
-//! the design's current defaults where ADR-081 leaves a question open
+//! An executable specification, served over OHTTP by `cohort_api` only
+//! when `RELAY_COHORT_STORE` names a store; its figures are the design's
+//! current defaults where ADR-081 leaves a question open
 //! (question 1, the background rhythm; 4, how a device is known; 12, the
 //! quota per tier). A device is an opaque key here, whatever question 4
 //! decides it is.
