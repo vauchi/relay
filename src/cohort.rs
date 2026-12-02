@@ -176,6 +176,8 @@ impl CohortStore {
     fn with(connection: Connection, limits: CohortLimits) -> rusqlite::Result<Self> {
         // An erased record is overwritten, not only unlinked: a copy of the
         // file taken after expiry must not hold write history past retention.
+        // The two indexes let the sweep reach expired rows and their devices
+        // without reading every record under the store's lock.
         connection.execute_batch(
             "PRAGMA secure_delete = ON;
              CREATE TABLE IF NOT EXISTS cohort_devices (
@@ -186,7 +188,11 @@ impl CohortStore {
                  class INTEGER NOT NULL, period INTEGER NOT NULL,
                  device BLOB NOT NULL, slot INTEGER NOT NULL,
                  record BLOB NOT NULL, replaced INTEGER NOT NULL,
-                 PRIMARY KEY (cohort, tier, class, period, device, slot));",
+                 PRIMARY KEY (cohort, tier, class, period, device, slot));
+             CREATE INDEX IF NOT EXISTS cohort_slots_by_age
+                 ON cohort_slots (tier, period, cohort, device);
+             CREATE INDEX IF NOT EXISTS cohort_slots_by_device
+                 ON cohort_slots (cohort, device, tier, period);",
         )?;
         Ok(Self {
             connection: Mutex::new(connection),
@@ -379,20 +385,36 @@ impl CohortStore {
             now,
         ));
         let bounds = params![Tier::Fast.code(), fast, Tier::Background.code(), background];
+        let [memberships, records] = sweep_statements();
         let mut connection = self.connection.lock();
         let transaction = connection.transaction()?;
-        transaction.execute(
-            &format!(
-                "DELETE FROM cohort_devices WHERE (cohort, device) IN (
-                     SELECT cohort, device FROM cohort_slots GROUP BY cohort, device
-                     HAVING MIN({EXPIRED}) = 1)"
-            ),
-            bounds,
-        )?;
-        let erased =
-            transaction.execute(&format!("DELETE FROM cohort_slots WHERE {EXPIRED}"), bounds)?;
+        transaction.execute(&memberships, bounds)?;
+        let erased = transaction.execute(&records, bounds)?;
         transaction.commit()?;
         Ok(erased)
+    }
+
+    /// The plan SQLite takes for each statement of a sweep at `now`, one
+    /// step per line as `EXPLAIN QUERY PLAN` names it.
+    pub fn sweep_plan(&self, now: u64) -> Result<Vec<Vec<String>>, Refused> {
+        let connection = self.connection.lock();
+        let mut plans = Vec::new();
+        for statement in sweep_statements() {
+            let mut explain = connection.prepare(&format!("EXPLAIN QUERY PLAN {statement}"))?;
+            let steps = explain
+                .query_map(
+                    params![
+                        Tier::Fast.code(),
+                        to_sql(now),
+                        Tier::Background.code(),
+                        to_sql(now)
+                    ],
+                    |row| row.get::<_, String>(3),
+                )?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            plans.push(steps);
+        }
+        Ok(plans)
     }
 
     fn published(&self, period: u64, length: u64, now: u64) -> Result<(), Refused> {
@@ -435,8 +457,24 @@ fn member(connection: &Connection, cohort: u32, device: &DeviceKey) -> rusqlite:
 }
 
 /// A `cohort_slots` row past retention, given each tier's code and first
-/// kept period as ?1 to ?4.
+/// kept period as ?1 to ?4, and its complement.
 const EXPIRED: &str = "((tier = ?1 AND period < ?2) OR (tier = ?3 AND period < ?4))";
+const KEPT: &str = "((tier = ?1 AND period >= ?2) OR (tier = ?3 AND period >= ?4))";
+
+/// The sweep's two statements: the memberships of devices among the
+/// expired rows that have no kept row, then the expired rows.
+fn sweep_statements() -> [String; 2] {
+    [
+        format!(
+            "DELETE FROM cohort_devices
+             WHERE (cohort, device) IN (SELECT cohort, device FROM cohort_slots WHERE {EXPIRED})
+             AND NOT EXISTS (SELECT 1 FROM cohort_slots AS kept
+                 WHERE kept.cohort = cohort_devices.cohort
+                 AND kept.device = cohort_devices.device AND {KEPT})"
+        ),
+        format!("DELETE FROM cohort_slots WHERE {EXPIRED}"),
+    ]
+}
 
 /// The oldest period of `length` seconds still kept at `now`, the one
 /// boundary of both the read refusal and the erasure. Period p ends at
