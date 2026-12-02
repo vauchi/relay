@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use tracing::{info, warn};
 
-use crate::cohort::CohortStore;
+use crate::cohort::{CohortStore, Erased};
 use crate::connection_limit::ConnectionLimiter;
 use crate::forwarding_hints::ForwardingHintStore;
 use crate::metrics::RelayMetrics;
@@ -112,12 +112,28 @@ pub fn sweep_recovery_proofs(store: &dyn RecoveryProofStore, metrics: &RelayMetr
     removed
 }
 
-/// Erases the cohort records the read path refuses as expired at `now`;
-/// returns how many went.
+/// Erases the cohort records the read path refuses as expired at `now`,
+/// and the memberships that go with them, and logs how many; returns how
+/// many records went.
 pub fn sweep_cohorts(store: &CohortStore, now: u64) -> usize {
-    store.expire(now).unwrap_or_else(|_| {
+    let erased = store.expire(now).unwrap_or_else(|_| {
         warn!("Cohort expiry failed: store unavailable");
-        0
+        Erased::default()
+    });
+    if let Some(line) = cohort_sweep_log(erased.records, erased.memberships) {
+        info!("{line}");
+    }
+    erased.records
+}
+
+/// The line a cohort sweep logs: it is given the two counts and nothing
+/// else, so no key, cohort, period or time can reach a log; nothing when
+/// the sweep erased nothing.
+pub fn cohort_sweep_log(records: usize, memberships: usize) -> Option<String> {
+    (records > 0 || memberships > 0).then(|| {
+        format!(
+            "Cleaned up {records} expired cohort records and {memberships} expired cohort memberships"
+        )
     })
 }
 
@@ -131,7 +147,7 @@ pub fn sweep_cohorts(store: &CohortStore, now: u64) -> usize {
 /// jumps ahead on purpose, so an e2e run erases what its jump passes.
 pub async fn expire_cohorts(store: Arc<CohortStore>, clock: UnixClock) {
     run_now_then_every(COHORT_SWEEP_INTERVAL, move || {
-        log_removed("expired cohort records", sweep_cohorts(&store, clock()));
+        sweep_cohorts(&store, clock());
     })
     .await;
 }

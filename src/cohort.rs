@@ -147,6 +147,13 @@ impl From<rusqlite::Error> for Refused {
     }
 }
 
+/// What one sweep erased.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Erased {
+    pub records: usize,
+    pub memberships: usize,
+}
+
 /// A published batch: one cohort's records of one size class written in
 /// one period of one tier.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -393,19 +400,21 @@ impl CohortStore {
 
     /// Erases every batch the read path refuses as expired at `now`, and
     /// the membership of each device whose last record goes with it;
-    /// returns how many records went. A device that never wrote goes once
+    /// returns how many of each went. A device that never wrote goes once
     /// its enrolment is past retention.
-    pub fn expire(&self, now: u64) -> Result<usize, Refused> {
+    pub fn expire(&self, now: u64) -> Result<Erased, Refused> {
         let bounds = self.sweep_bounds(now);
         let mut connection = self.connection.lock();
         let transaction = connection.transaction()?;
-        let mut erased = 0;
+        let mut erased = Erased::default();
         for (index, sql) in sweep_statements().iter().enumerate() {
             let mut statement = transaction.prepare(sql)?;
             let count = statement.parameter_count();
             let changed = statement.execute(params_from_iter(&bounds[..count]))?;
-            if index == RECORDS_STATEMENT {
-                erased = changed;
+            match index {
+                MEMBERSHIP_STATEMENTS_START..RECORDS_STATEMENT => erased.memberships += changed,
+                RECORDS_STATEMENT => erased.records = changed,
+                _ => {}
             }
         }
         transaction.commit()?;
@@ -493,6 +502,7 @@ fn member(connection: &Connection, cohort: u32, device: &DeviceKey) -> rusqlite:
 /// A `cohort_slots` row past retention, given each tier's code and first
 /// kept period as ?1 to ?4, and its complement.
 const EXPIRED: &str = "((tier = ?1 AND period < ?2) OR (tier = ?3 AND period < ?4))";
+const MEMBERSHIP_STATEMENTS_START: usize = 1;
 const RECORDS_STATEMENT: usize = 3;
 const KEPT: &str = "((tier = ?1 AND period >= ?2) OR (tier = ?3 AND period >= ?4))";
 
