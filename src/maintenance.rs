@@ -124,6 +124,11 @@ pub fn sweep_cohorts(store: &CohortStore, now: u64) -> usize {
 /// The cohort sweep `main` runs while a cohort store is configured: at
 /// startup, then every [`COHORT_SWEEP_INTERVAL`], at the time `clock` reads,
 /// the clock the cohort actions answer on.
+///
+/// The erasure is only as right as that clock. A relay clock that runs
+/// ahead erases batches early, and setting it back later does not bring
+/// them back: a read then finds the period empty. The e2e test clock
+/// jumps ahead on purpose, so an e2e run erases what its jump passes.
 pub async fn expire_cohorts(store: Arc<CohortStore>, clock: UnixClock) {
     run_now_then_every(COHORT_SWEEP_INTERVAL, move || {
         log_removed("expired cohort records", sweep_cohorts(&store, clock()));
