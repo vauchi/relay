@@ -538,3 +538,91 @@ fn a_write_racing_the_sweep_never_leaves_a_record_without_its_membership() {
         }
     }
 }
+
+/// The sweep runs under the store's one lock, so it must reach the
+/// expired rows and their devices through indexes, not by reading every
+/// record the store holds; a schema edit that drops an index fails here.
+// @internal
+#[test]
+fn the_sweep_reaches_expired_rows_without_scanning_the_records() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _path) = file_store(&dir);
+    let boundary = end_of_period(Tier::Fast, START) + RETENTION_SECONDS;
+
+    let plans = store.sweep_plan(boundary).expect("query plans");
+
+    assert!(!plans.is_empty());
+    for plan in &plans {
+        assert!(
+            plan.iter()
+                .all(|step| !step.starts_with("SCAN cohort_slots")),
+            "{plan:?}"
+        );
+    }
+}
+
+/// A store full of expired rows still answers an unexpired cohort's
+/// batch and chunks exactly, before the sweep and after it.
+// @internal
+#[test]
+fn an_unexpired_cohort_reads_right_among_many_expired_rows() {
+    let limits = limits();
+    let store = CohortStore::in_memory(limits.clone()).expect("in-memory store");
+    for index in 0..limits.devices {
+        store.register(COHORT, &device(index)).expect("room");
+        for slot in 0..limits.slots(Tier::Fast, SizeClass::Notice) {
+            store
+                .write(
+                    COHORT,
+                    &device(index),
+                    Tier::Fast,
+                    SizeClass::Notice,
+                    slot,
+                    &vec![0xC1; SizeClass::Notice.record_bytes()],
+                    START,
+                )
+                .expect("within quota");
+        }
+    }
+    let other = COHORT + 1;
+    let later = START + 10 * DAY;
+    let mut kept = Vec::new();
+    for byte in [0xD3u8, 0xD1, 0xD2] {
+        let who = DeviceKey::from_bytes([byte; 32]);
+        store.register(other, &who).expect("room");
+        let record = vec![byte; SizeClass::Notice.record_bytes()];
+        store
+            .write(
+                other,
+                &who,
+                Tier::Fast,
+                SizeClass::Notice,
+                0,
+                &record,
+                later,
+            )
+            .expect("stored");
+        kept.push(record);
+    }
+    kept.sort();
+    let boundary = end_of_period(Tier::Fast, START) + RETENTION_SECONDS;
+    let read = |store: &CohortStore| {
+        let batch = store
+            .batch(other, Tier::Fast, SizeClass::Notice, later, boundary)
+            .expect("served");
+        let chunk = store.chunk(&batch, 0, boundary).expect("a chunk");
+        let records: Vec<Vec<u8>> = chunk
+            .chunks(SizeClass::Notice.record_bytes())
+            .take(batch.records)
+            .map(<[u8]>::to_vec)
+            .collect();
+        (batch.records, batch.chunks, records)
+    };
+
+    let before = read(&store);
+    maintenance::sweep_cohorts(&store, boundary);
+    let after = read(&store);
+
+    assert_eq!(before, (3, 1, kept.clone()));
+    assert_eq!(after, (3, 1, kept));
+}
