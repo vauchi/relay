@@ -450,3 +450,91 @@ fn a_returning_device_enrols_again_and_an_expired_cohort_has_its_places_back() {
         Ok(1)
     );
 }
+
+/// A `Batch` held across a sweep (a chunk request that read its clock
+/// before the sweep ran) must not turn into zero-filled chunks: the chunk
+/// is the record or a refusal, never silent padding.
+// @internal
+#[test]
+fn a_chunk_of_a_batch_whose_records_were_erased_is_refused_as_expired() {
+    let store = CohortStore::in_memory(limits()).expect("in-memory store");
+    store.register(COHORT, &device(0)).expect("registered");
+    write(&store, Tier::Fast, SizeClass::Notice, 0, 0xA1, START);
+    let end = end_of_period(Tier::Fast, START);
+    let batch = store
+        .batch(
+            COHORT,
+            Tier::Fast,
+            SizeClass::Notice,
+            START,
+            end + RETENTION_SECONDS - 1,
+        )
+        .expect("served on its last second");
+
+    maintenance::sweep_cohorts(&store, end + RETENTION_SECONDS);
+    let chunk = store.chunk(&batch, 0, end + RETENTION_SECONDS - 1);
+
+    assert_eq!(
+        chunk.map(|bytes| bytes[..4].to_vec()),
+        Err(Refused::Expired)
+    );
+}
+
+/// A write and a sweep racing on a device whose only record expires: the
+/// write either lands with the membership kept, or is refused and leaves
+/// nothing; never a record whose device has lost its membership.
+// @internal
+#[test]
+fn a_write_racing_the_sweep_never_leaves_a_record_without_its_membership() {
+    let boundary = end_of_period(Tier::Fast, START) + RETENTION_SECONDS;
+    let who = marked_device();
+    for _ in 0..200 {
+        let store = CohortStore::in_memory(limits()).expect("in-memory store");
+        store.register(COHORT, &who).expect("registered");
+        write_as(&store, &who, Tier::Fast, 0xB1, START).expect("stored");
+        let start = std::sync::Barrier::new(2);
+
+        let written = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                start.wait();
+                maintenance::sweep_cohorts(&store, boundary);
+            });
+            let writer = scope.spawn(|| {
+                start.wait();
+                write_as(&store, &who, Tier::Fast, 0xB2, boundary)
+            });
+            writer.join().expect("writer")
+        });
+        maintenance::sweep_cohorts(&store, boundary);
+
+        let held = store
+            .batch(
+                COHORT,
+                Tier::Fast,
+                SizeClass::Notice,
+                boundary,
+                end_of_period(Tier::Fast, boundary),
+            )
+            .map(|batch| batch.records);
+        let still_member = store.write(
+            COHORT,
+            &who,
+            Tier::Fast,
+            SizeClass::Notice,
+            1,
+            &vec![0xB3; SizeClass::Notice.record_bytes()],
+            boundary,
+        );
+        match written {
+            Ok(_) => {
+                assert_eq!(held, Ok(1));
+                assert_eq!(still_member, Ok(vauchi_relay::cohort::Written::Stored));
+            }
+            Err(refused) => {
+                assert_eq!(refused, Refused::NotInCohort);
+                assert_eq!(held, Ok(0));
+                assert_eq!(still_member, Err(Refused::NotInCohort));
+            }
+        }
+    }
+}
