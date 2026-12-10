@@ -415,6 +415,7 @@ mod tests {
     /// A federation connection between the two configurations
     /// `load_federation_tls` builds agrees on the hybrid post-quantum
     /// group, and each side lists it first (vauchi/private#1564).
+    // @internal
     #[tokio::test]
     async fn a_federation_connection_negotiates_the_hybrid_post_quantum_group() {
         use tokio::net::TcpListener;

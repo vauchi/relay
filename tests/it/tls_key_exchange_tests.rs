@@ -49,6 +49,7 @@ async fn client_hello(listener: TcpListener) -> (Vec<NamedGroup>, bool) {
     }
 }
 
+// @internal
 #[tokio::test]
 async fn the_content_proxy_offers_the_hybrid_group_first_and_sends_its_key_share() {
     let listener = TcpListener::bind("127.0.0.1:0")
