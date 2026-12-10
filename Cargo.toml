@@ -94,7 +94,7 @@ rand = "0.8"
 
 # TLS for federation mTLS (mutual TLS between relays)
 tokio-rustls = "0.26"
-rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12", "prefer-post-quantum"] }
 rustls-pemfile = "2"
 # Root store for the content proxy's HTTPS fetch from the CDN (vauchi/private#733 D11).
 webpki-roots = "1"

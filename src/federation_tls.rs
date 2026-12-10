@@ -407,4 +407,80 @@ mod tests {
             server_result2.err()
         );
     }
+
+    fn first_group(provider: &rustls::crypto::CryptoProvider) -> Option<rustls::NamedGroup> {
+        provider.kx_groups.first().map(|group| group.name())
+    }
+
+    /// A federation connection between the two configurations
+    /// `load_federation_tls` builds agrees on the hybrid post-quantum
+    /// group, and each side lists it first (vauchi/private#1564).
+    #[tokio::test]
+    async fn a_federation_connection_negotiates_the_hybrid_post_quantum_group() {
+        use tokio::net::TcpListener;
+
+        let (ca_file, cert_file, key_file) = generate_test_certs();
+        let config = RelayConfig {
+            federation: crate::config::FederationConfig {
+                tls_cert_path: Some(cert_file.path().to_str().unwrap().to_string()),
+                tls_key_path: Some(key_file.path().to_str().unwrap().to_string()),
+                tls_ca_path: Some(ca_file.path().to_str().unwrap().to_string()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let tls = load_federation_tls(&config).unwrap().unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(tls.server_config.clone());
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let accepted = acceptor
+                .accept(stream)
+                .await
+                .expect("the server's handshake");
+            let (_, connection) = accepted.get_ref();
+            connection
+                .negotiated_key_exchange_group()
+                .map(|group| group.name())
+        });
+        let connector = tokio_rustls::TlsConnector::from(tls.client_config.clone());
+        let tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let connected = connector
+            .connect(pki_types::ServerName::try_from("localhost").unwrap(), tcp)
+            .await
+            .expect("the client's handshake");
+        let (_, connection) = connected.get_ref();
+        let client_agreed = connection
+            .negotiated_key_exchange_group()
+            .map(|group| group.name());
+
+        let hybrid = Some(rustls::NamedGroup::X25519MLKEM768);
+        assert_eq!(
+            (
+                client_agreed,
+                server.await.unwrap(),
+                first_group(tls.client_config.crypto_provider()),
+                first_group(tls.server_config.crypto_provider()),
+            ),
+            (hybrid, hybrid, hybrid, hybrid),
+            "(the client's agreed group, the server's, the client's first group, the server's)"
+        );
+    }
+
+    /// The content proxy and the federation connector build their client
+    /// configurations from the same default builder: it lists the hybrid
+    /// post-quantum group first (vauchi/private#1564).
+    #[test]
+    fn the_default_tls_client_configuration_lists_the_hybrid_group_first() {
+        let config = rustls::ClientConfig::builder()
+            .with_root_certificates(rustls::RootCertStore::empty())
+            .with_no_client_auth();
+
+        assert_eq!(
+            first_group(config.crypto_provider()),
+            Some(rustls::NamedGroup::X25519MLKEM768)
+        );
+    }
 }
