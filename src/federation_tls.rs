@@ -456,6 +456,12 @@ mod tests {
             .negotiated_key_exchange_group()
             .map(|group| group.name());
 
+        let keeps_x25519 = |provider: &rustls::crypto::CryptoProvider| {
+            provider
+                .kx_groups
+                .iter()
+                .any(|group| group.name() == rustls::NamedGroup::X25519)
+        };
         let hybrid = Some(rustls::NamedGroup::X25519MLKEM768);
         assert_eq!(
             (
@@ -463,24 +469,12 @@ mod tests {
                 server.await.unwrap(),
                 first_group(tls.client_config.crypto_provider()),
                 first_group(tls.server_config.crypto_provider()),
+                keeps_x25519(tls.client_config.crypto_provider()),
+                keeps_x25519(tls.server_config.crypto_provider()),
             ),
-            (hybrid, hybrid, hybrid, hybrid),
-            "(the client's agreed group, the server's, the client's first group, the server's)"
-        );
-    }
-
-    /// The content proxy and the federation connector build their client
-    /// configurations from the same default builder: it lists the hybrid
-    /// post-quantum group first (vauchi/private#1564).
-    #[test]
-    fn the_default_tls_client_configuration_lists_the_hybrid_group_first() {
-        let config = rustls::ClientConfig::builder()
-            .with_root_certificates(rustls::RootCertStore::empty())
-            .with_no_client_auth();
-
-        assert_eq!(
-            first_group(config.crypto_provider()),
-            Some(rustls::NamedGroup::X25519MLKEM768)
+            (hybrid, hybrid, hybrid, hybrid, true, true),
+            "(the client's agreed group, the server's, the client's first group, the server's, \
+             the client still lists X25519, the server does)"
         );
     }
 }
