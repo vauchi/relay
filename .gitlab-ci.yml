@@ -21,7 +21,7 @@
 # Shared templates + GitLab Ultimate Templates
 include:
   - project: 'vauchi/scripts'
-    ref: ci-templates-v2026.12.03
+    ref: ci-templates-v2026.12.10
     file:
       - '/ci-templates/rust-base.yml'
       - '/ci-templates/allow-git.yml'
@@ -64,7 +64,7 @@ stages:
 variables:
   # Advisory exceptions come from deny.toml (scripts!803,
   # vauchi/private#1277); must match the include ref above.
-  VAUCHI_SCRIPTS_REF: "ci-templates-v2026.12.03"
+  VAUCHI_SCRIPTS_REF: "ci-templates-v2026.12.10"
   # Container scanning for relay image
   # SAST/DS/SECRET_DETECTION excluded paths inherit from shared security.yml
   # (template defaults are more restrictive than relay's previous "target/" only)
@@ -142,6 +142,28 @@ lint:adr-046:
         paths:
           - "**/*.rs"
           - ".gitlab-ci.yml"
+
+# No change takes the hybrid post-quantum group out of a TLS handshake
+# (VRS07, vauchi/private#1564). The pre-commit hook runs the same check on
+# staged content; this job is the gate a skipped hook does not pass.
+lint:tls-key-exchange:
+  stage: lint
+  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/alpine:3.21
+  tags: [docker]
+  needs: []
+  before_script:
+    - apk add --no-cache bash git python3
+    # WHY: a fresh directory at the pinned tag; a checkout an earlier job
+    # left beside the build would run whatever tag that job fetched.
+    - rm -rf ../scripts-vrs07
+    - git init -q ../scripts-vrs07
+    - git -C ../scripts-vrs07 fetch -q --depth=1 https://gitlab.com/vauchi/scripts.git "${VAUCHI_SCRIPTS_REF}"
+    - git -C ../scripts-vrs07 checkout -q --detach FETCH_HEAD
+  script:
+    - python3 ../scripts-vrs07/scripts/check-tls-key-exchange.py .
+  rules:
+    - if: $CI_MERGE_REQUEST_IID
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 check:release-package-contract:
   stage: lint
