@@ -2514,7 +2514,7 @@ checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 [[package]]
 name = "vauchi-protocol"
 version = "0.113.0"
-source = "git+https://gitlab.com/vauchi/core.git?tag=v0.113.0#67cf3994ec876ca7de85b549c0dbf380cf2f9b4b"
+source = "git+https://gitlab.com/vauchi/core.git?tag=v0.113.0-dev.2#d17fddc22da9448c6865ad4c741ca51dcb92d976"
 dependencies = [
  "serde",
  "serde_json",
