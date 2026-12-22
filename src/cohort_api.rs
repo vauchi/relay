@@ -141,7 +141,6 @@ fn write(store: &CohortStore, payload: Value, now: u64) -> Result<Value, Fault> 
 
 fn batch(store: &CohortStore, payload: Value, now: u64) -> Result<Value, Fault> {
     let request: BatchRequest = parse(payload)?;
-    eprintln!("cohort batch request at={} relay_now={now}", request.at);
     let batch = store.batch(
         request.cohort,
         tier(request.tier),
