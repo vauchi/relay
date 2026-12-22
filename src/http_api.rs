@@ -913,6 +913,7 @@ fn is_valid_exchange_code(code: &str) -> bool {
 fn verify_purge_signature(
     req: &V2PurgeRequest,
     nonce_tracker: &NonceTracker,
+    now: u64,
 ) -> Result<Vec<u8>, ApiResult> {
     let unauthorized = ApiResult::unauthorized;
     let pk_bytes = hex::decode(&req.public_key)
@@ -922,12 +923,13 @@ fn verify_purge_signature(
     let token_bytes = hex::decode(&req.purge_token)
         .map_err(|e| unauthorized(format!("invalid purge_token hex: {e}")))?;
 
-    crate::handler::verify::verify_purge_ed25519(
+    crate::handler::verify::verify_purge_ed25519_at(
         &pk_bytes,
         &token_bytes,
         &sig_bytes,
         req.timestamp,
         req.erase_guardian_set,
+        now,
     )
     .map_err(unauthorized)?;
 
@@ -1301,7 +1303,8 @@ fn handle_register_logic(req: V2RegisterRequest) -> ApiResult {
 fn handle_purge_logic(state: &HttpApiState, req: V2PurgeRequest) -> ApiResult {
     // Verify signature + nonce replay BEFORE rate limiting — prevents
     // unauthenticated attackers from exhausting the rate limit for legitimate users.
-    let public_key = match verify_purge_signature(&req, &state.nonce_tracker) {
+    let public_key = match verify_purge_signature(&req, &state.nonce_tracker, (state.unix_clock)())
+    {
         Ok(pk) => pk,
         Err(refusal) => return refusal,
     };

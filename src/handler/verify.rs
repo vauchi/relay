@@ -15,13 +15,13 @@ const ERASE_GUARDIAN_SET_DOMAIN: &[u8] = b"erase-guardian-set";
 /// `pk || token || timestamp_be [|| "erase-guardian-set"]`.
 ///
 /// Shared by HTTP v2 purge endpoint (and previously by the now-removed WS handler).
-// TODO(PFC): verify_purge_ed25519 calls SystemTime::now() — see 2026-07-06-relay-pfc-violations R4
-pub(crate) fn verify_purge_ed25519(
+pub(crate) fn verify_purge_ed25519_at(
     pk_bytes: &[u8],
     token_bytes: &[u8],
     sig_bytes: &[u8],
     timestamp: u64,
     erase_guardian_set: bool,
+    now: u64,
 ) -> Result<(), String> {
     if pk_bytes.len() != 32 {
         return Err(format!(
@@ -42,14 +42,6 @@ pub(crate) fn verify_purge_ed25519(
         ));
     }
 
-    // Fail closed with a truthful error if the relay clock is before the
-    // Unix epoch, rather than silently defaulting to 0 (which would reject
-    // every real request as "timestamp outside window" — misleading, though
-    // not a bypass: the signature still binds the timestamp).
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|_| "relay clock is set before the Unix epoch".to_string())?
-        .as_secs();
     if now.abs_diff(timestamp) > TIMESTAMP_WINDOW {
         return Err("purge timestamp outside acceptable window".to_string());
     }

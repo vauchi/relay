@@ -452,6 +452,37 @@ async fn test_v2_purge_deletes_all_blobs() {
     assert!(storage.peek(&mailbox).is_empty());
 }
 
+// @internal
+#[tokio::test]
+async fn test_v2_purge_uses_the_state_clock_for_its_timestamp_window() {
+    const RELAY_NOW: u64 = 4_000_000_000;
+    let mut state = create_test_state();
+    state.unix_clock = std::sync::Arc::new(|| RELAY_NOW);
+    let storage = state.storage.clone();
+    let app = create_v2_router(state);
+    let mailbox = purge_mailbox_of(0);
+    storage
+        .store(&mailbox, StoredBlob::new(b"data".to_vec()))
+        .unwrap();
+
+    let mut purge_json = signed_purge_json(&"d".repeat(64));
+    use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
+    let keypair = Ed25519KeyPair::from_seed_unchecked(&[0u8; 32]).unwrap();
+    let public_key = keypair.public_key();
+    let token_bytes = hex::decode("d".repeat(64)).unwrap();
+    let mut msg = Vec::new();
+    msg.extend_from_slice(public_key.as_ref());
+    msg.extend_from_slice(&token_bytes);
+    msg.extend_from_slice(&RELAY_NOW.to_be_bytes());
+    purge_json["timestamp"] = serde_json::json!(RELAY_NOW);
+    purge_json["signature"] = serde_json::json!(hex::encode(keypair.sign(&msg).as_ref()));
+
+    let resp = post_json(&app, "/v2/purge", &purge_json).await;
+
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert!(storage.peek(&mailbox).is_empty());
+}
+
 // @scenario: relay_network :: Signed operations verified without a routing identity
 // @internal
 #[tokio::test]

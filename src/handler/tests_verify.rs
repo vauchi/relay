@@ -60,6 +60,27 @@ fn test_nonce_tracker_sweeps_expired_nonces_every_cleanup_interval() {
 // Purge signature verification tests (SP-2)
 // ================================================================
 
+fn verify_purge_ed25519(
+    pk_bytes: &[u8],
+    token_bytes: &[u8],
+    sig_bytes: &[u8],
+    timestamp: u64,
+    erase_guardian_set: bool,
+) -> Result<(), String> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| "relay clock is set before the Unix epoch".to_string())?
+        .as_secs();
+    verify::verify_purge_ed25519_at(
+        pk_bytes,
+        token_bytes,
+        sig_bytes,
+        timestamp,
+        erase_guardian_set,
+        now,
+    )
+}
+
 // @internal
 #[test]
 fn test_verify_purge_ed25519_valid() {
@@ -81,7 +102,7 @@ fn test_verify_purge_ed25519_valid() {
 
     let signature = key_pair.sign(&message);
 
-    let result = verify::verify_purge_ed25519(
+    let result = verify_purge_ed25519(
         public_key,
         &purge_token,
         signature.as_ref(),
@@ -106,7 +127,7 @@ fn test_verify_purge_ed25519_bad_signature() {
         .as_secs();
     let bad_sig = [0xFFu8; 64];
 
-    let result = verify::verify_purge_ed25519(public_key, &purge_token, &bad_sig, timestamp, false);
+    let result = verify_purge_ed25519(public_key, &purge_token, &bad_sig, timestamp, false);
     assert_eq!(result.unwrap_err(), "invalid purge signature");
 }
 
@@ -132,8 +153,7 @@ fn test_verify_purge_ed25519_expired_timestamp() {
     message.extend_from_slice(&old_ts.to_be_bytes());
     let signature = key_pair.sign(&message);
 
-    let result =
-        verify::verify_purge_ed25519(public_key, &purge_token, signature.as_ref(), old_ts, false);
+    let result = verify_purge_ed25519(public_key, &purge_token, signature.as_ref(), old_ts, false);
     assert_eq!(
         result.unwrap_err(),
         "purge timestamp outside acceptable window"
@@ -143,7 +163,7 @@ fn test_verify_purge_ed25519_expired_timestamp() {
 // @internal
 #[test]
 fn test_verify_purge_ed25519_wrong_key_length() {
-    let result = verify::verify_purge_ed25519(&[0u8; 16], &[0u8; 32], &[0u8; 64], 0, false);
+    let result = verify_purge_ed25519(&[0u8; 16], &[0u8; 32], &[0u8; 64], 0, false);
     assert!(result.unwrap_err().contains("public_key must be 32 bytes"));
 }
 
@@ -161,7 +181,7 @@ fn test_verify_purge_ed25519_rejects_a_signature_made_with_another_key() {
     message.extend_from_slice(&timestamp.to_be_bytes());
     let signature = signer.sign(&message);
 
-    let result = verify::verify_purge_ed25519(
+    let result = verify_purge_ed25519(
         claimed_public_key,
         &purge_token,
         signature.as_ref(),
@@ -202,7 +222,7 @@ fn test_verify_purge_ed25519_accepts_timestamp_at_window_edge() {
     message.extend_from_slice(&timestamp.to_be_bytes());
     let signature = key_pair.sign(&message);
 
-    let result = verify::verify_purge_ed25519(
+    let result = verify_purge_ed25519(
         public_key,
         &purge_token,
         signature.as_ref(),
@@ -265,7 +285,7 @@ fn identity_point_signature() -> [u8; 64] {
 // @scenario: relay_network :: Invalid signature rejected by relay
 #[test]
 fn test_verify_purge_ed25519_rejects_the_identity_point_as_a_key() {
-    let result = verify::verify_purge_ed25519(
+    let result = verify_purge_ed25519(
         &IDENTITY_POINT,
         &[0xABu8; 32],
         &identity_point_signature(),
