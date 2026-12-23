@@ -125,8 +125,8 @@ pub enum Written {
     Stored,
     /// The same bytes again: acknowledged, not counted.
     Again,
-    /// The one replacement a slot takes before its period ends, since a
-    /// device resends sealed anew when it missed the acknowledgement.
+    /// Legacy response from a relay that replaced a record before the
+    /// next-period write rule; current writes never produce it.
     Replaced,
 }
 
@@ -253,8 +253,8 @@ impl CohortStore {
         Ok(())
     }
 
-    /// Writes `record` into slot `slot` of the period that holds `now` on
-    /// the relay's clock, so that a device's clock never chooses a period.
+    /// Writes `record` into the first free period at `now` or the next one,
+    /// preserving records already acknowledged instead of replacing them.
     #[allow(clippy::too_many_arguments)]
     pub fn write(
         &self,
@@ -278,7 +278,10 @@ impl CohortStore {
         }
         let first_period = now / tier.period_seconds(&self.limits);
         for offset in 0..=1 {
-            let period = to_sql(first_period + offset);
+            let Some(period) = first_period.checked_add(offset) else {
+                return Err(Refused::SlotUsed);
+            };
+            let period = to_sql(period);
             let key = params![
                 cohort,
                 tier.code(),

@@ -280,6 +280,20 @@ fn a_resent_slot_is_acknowledged_not_counted() {
 
 // @internal
 #[test]
+fn a_second_write_at_the_time_limit_is_refused_without_overflowing() {
+    let mut limits = CohortLimits::alpha();
+    limits.fast_period_seconds = 1;
+    let store = CohortStore::in_memory(limits).expect("one-second store");
+    register(&store, 1);
+    write_notice(&store, 1, 3, 0xD1, u64::MAX).expect("stored");
+    assert_eq!(
+        write_notice(&store, 1, 3, 0xD2, u64::MAX),
+        Err(Refused::SlotUsed)
+    );
+}
+
+// @internal
+#[test]
 fn a_background_write_also_moves_to_the_next_period_without_replacing() {
     let store = store();
     register(&store, 1);
