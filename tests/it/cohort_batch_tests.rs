@@ -138,7 +138,7 @@ fn an_empty_batch_names_the_next_non_empty_period() {
 
 // @internal
 #[test]
-fn an_empty_batch_does_not_reveal_an_unpublished_period() {
+fn an_empty_suffix_hint_does_not_reveal_current_period_writes() {
     let store = store();
     register(&store, 1);
     let first = period_start(Tier::Fast, START);
@@ -147,7 +147,7 @@ fn an_empty_batch_does_not_reveal_an_unpublished_period() {
     let before_publication = store
         .batch(COHORT, Tier::Fast, SizeClass::Notice, first, first + 61)
         .expect("published empty batch");
-    assert_eq!(before_publication.next_non_empty, None);
+    assert_eq!(before_publication.next_non_empty, Some(first / 60 + 1));
     let after_publication = store
         .batch(COHORT, Tier::Fast, SizeClass::Notice, first, first + 120)
         .expect("next period published");

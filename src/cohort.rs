@@ -166,8 +166,8 @@ pub struct Batch {
     pub period: u64,
     pub records: usize,
     pub chunks: usize,
-    /// The next period to read, including the current empty period when no
-    /// later period has records of this class.
+    /// The next published period with records, or the current period when
+    /// no ended period has more records of this class.
     pub next_non_empty: Option<u64>,
 }
 
@@ -376,12 +376,7 @@ impl CohortStore {
                     |row| row.get::<_, Option<i64>>(0),
                 )?
                 .and_then(|next| u64::try_from(next).ok());
-            if next.is_some() {
-                next
-            } else {
-                let current = now / length;
-                (records_in(&connection, cohort, tier, class, current)? == 0).then_some(current)
-            }
+            Some(next.unwrap_or(now / length))
         } else {
             None
         };
