@@ -276,58 +276,48 @@ impl CohortStore {
         if !member(&connection, cohort, device)? {
             return Err(Refused::NotInCohort);
         }
-        let period = to_sql(now / tier.period_seconds(&self.limits));
-        let key = params![
-            cohort,
-            tier.code(),
-            class.code(),
-            period,
-            device.0.as_slice(),
-            slot
-        ];
-        let held: Option<(Vec<u8>, bool)> = connection
-            .query_row(
-                "SELECT record, replaced FROM cohort_slots WHERE cohort = ?1 AND tier = ?2
-                 AND class = ?3 AND period = ?4 AND device = ?5 AND slot = ?6",
-                key,
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?;
-        match held {
-            None => {
-                connection.execute(
-                    "INSERT INTO cohort_slots VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)",
-                    params![
-                        cohort,
-                        tier.code(),
-                        class.code(),
-                        period,
-                        device.0.as_slice(),
-                        slot,
-                        record
-                    ],
-                )?;
-                Ok(Written::Stored)
-            }
-            Some((held, _)) if held == record => Ok(Written::Again),
-            Some((_, true)) => Err(Refused::SlotUsed),
-            Some((_, false)) => {
-                connection.execute(
-                    "UPDATE cohort_slots SET record = ?7, replaced = 1 WHERE cohort = ?1
-                     AND tier = ?2 AND class = ?3 AND period = ?4 AND device = ?5 AND slot = ?6",
-                    params![
-                        cohort,
-                        tier.code(),
-                        class.code(),
-                        period,
-                        device.0.as_slice(),
-                        slot,
-                        record
-                    ],
-                )?;
-                Ok(Written::Replaced)
+        let first_period = now / tier.period_seconds(&self.limits);
+        for offset in 0..=1 {
+            let period = to_sql(first_period + offset);
+            let key = params![
+                cohort,
+                tier.code(),
+                class.code(),
+                period,
+                device.0.as_slice(),
+                slot
+            ];
+            let held: Option<(Vec<u8>, bool)> = connection
+                .query_row(
+                    "SELECT record, replaced FROM cohort_slots WHERE cohort = ?1 AND tier = ?2
+                     AND class = ?3 AND period = ?4 AND device = ?5 AND slot = ?6",
+                    key,
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?;
+            match held {
+                None => {
+                    connection.execute(
+                        "INSERT INTO cohort_slots VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)",
+                        params![
+                            cohort,
+                            tier.code(),
+                            class.code(),
+                            period,
+                            device.0.as_slice(),
+                            slot,
+                            record
+                        ],
+                    )?;
+                    return Ok(Written::Stored);
+                }
+                Some((held, _)) if held == record => return Ok(Written::Again),
+                Some((_, true)) => return Err(Refused::SlotUsed),
+                Some((_, false)) if offset == 1 => return Err(Refused::SlotUsed),
+                Some((_, false)) => {}
             }
         }
+        unreachable!()
     }
 
     /// The batch of the period that holds `at`, once that period has ended.

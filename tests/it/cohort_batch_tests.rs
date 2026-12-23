@@ -280,13 +280,62 @@ fn a_resent_slot_is_acknowledged_not_counted() {
 
 // @internal
 #[test]
-fn one_replacement_of_a_slot_is_accepted_and_counted_once() {
+fn a_background_write_also_moves_to_the_next_period_without_replacing() {
+    let store = store();
+    register(&store, 1);
+    store
+        .write(
+            COHORT,
+            &device(1),
+            Tier::Background,
+            SizeClass::Notice,
+            3,
+            &notice(0xD1),
+            START,
+        )
+        .expect("stored");
+    assert_eq!(
+        store.write(
+            COHORT,
+            &device(1),
+            Tier::Background,
+            SizeClass::Notice,
+            3,
+            &notice(0xD2),
+            START + 1,
+        ),
+        Ok(Written::Stored)
+    );
+    let after = end_of_period(Tier::Background, START);
+    let first = store
+        .batch(COHORT, Tier::Background, SizeClass::Notice, START, after)
+        .expect("first background period published");
+    assert_eq!(read_whole(&store, &first, after), vec![notice(0xD1)]);
+    let second_after = end_of_period(Tier::Background, after);
+    let second = store
+        .batch(
+            COHORT,
+            Tier::Background,
+            SizeClass::Notice,
+            end_of_period(Tier::Background, START),
+            second_after,
+        )
+        .expect("second background period published");
+    assert_eq!(
+        read_whole(&store, &second, second_after),
+        vec![notice(0xD2)]
+    );
+}
+
+// @internal
+#[test]
+fn a_second_write_moves_to_the_next_period_without_replacing() {
     let store = store();
     register(&store, 1);
     write_notice(&store, 1, 3, 0xD1, START).expect("stored");
     assert_eq!(
         write_notice(&store, 1, 3, 0xD2, START + 1),
-        Ok(Written::Replaced)
+        Ok(Written::Stored)
     );
     assert_eq!(
         write_notice(&store, 1, 3, 0xD2, START + 2),
@@ -295,13 +344,27 @@ fn one_replacement_of_a_slot_is_accepted_and_counted_once() {
     assert_eq!(
         write_notice(&store, 1, 3, 0xD3, START + 3),
         Err(Refused::SlotUsed),
-        "a second replacement would let a client add to its budget"
+        "both periods already hold different bytes"
     );
     let after = end_of_period(Tier::Fast, START);
-    let batch = store
+    let first = store
         .batch(COHORT, Tier::Fast, SizeClass::Notice, START, after)
-        .expect("published");
-    assert_eq!(read_whole(&store, &batch, after), vec![notice(0xD2)]);
+        .expect("first period published");
+    assert_eq!(read_whole(&store, &first, after), vec![notice(0xD1)]);
+    let second_after = end_of_period(Tier::Fast, end_of_period(Tier::Fast, START));
+    let second = store
+        .batch(
+            COHORT,
+            Tier::Fast,
+            SizeClass::Notice,
+            end_of_period(Tier::Fast, START),
+            second_after,
+        )
+        .expect("second period published");
+    assert_eq!(
+        read_whole(&store, &second, second_after),
+        vec![notice(0xD2)]
+    );
 }
 
 // @internal
