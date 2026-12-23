@@ -166,7 +166,8 @@ pub struct Batch {
     pub period: u64,
     pub records: usize,
     pub chunks: usize,
-    /// The next period with records of this class, when this batch is empty.
+    /// The next period to read, including the current empty period when no
+    /// later period has records of this class.
     pub next_non_empty: Option<u64>,
 }
 
@@ -278,6 +279,25 @@ impl CohortStore {
         if !member(&connection, cohort, device)? {
             return Err(Refused::NotInCohort);
         }
+        let already_written = connection
+            .query_row(
+                "SELECT 1 FROM cohort_slots WHERE cohort = ?1 AND tier = ?2 AND class = ?3
+                 AND device = ?4 AND slot = ?5 AND record = ?6 LIMIT 1",
+                params![
+                    cohort,
+                    tier.code(),
+                    class.code(),
+                    device.0.as_slice(),
+                    slot,
+                    record
+                ],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()?
+            .is_some();
+        if already_written {
+            return Ok(Written::Again);
+        }
         let first_period = now / tier.period_seconds(&self.limits);
         for offset in 0..=1 {
             let Some(period) = first_period.checked_add(offset) else {
@@ -342,14 +362,26 @@ impl CohortStore {
         self.published(period, length, now)?;
         let records = records_in(&connection, cohort, tier, class, period)?;
         let next_non_empty = if records == 0 {
-            connection
+            let next = connection
                 .query_row(
                     "SELECT MIN(period) FROM cohort_slots WHERE cohort = ?1 AND tier = ?2
-                     AND class = ?3 AND period > ?4",
-                    params![cohort, tier.code(), class.code(), to_sql(period)],
+                     AND class = ?3 AND period > ?4 AND period < ?5",
+                    params![
+                        cohort,
+                        tier.code(),
+                        class.code(),
+                        to_sql(period),
+                        to_sql(now / length)
+                    ],
                     |row| row.get::<_, Option<i64>>(0),
                 )?
-                .and_then(|next| u64::try_from(next).ok())
+                .and_then(|next| u64::try_from(next).ok());
+            if next.is_some() {
+                next
+            } else {
+                let current = now / length;
+                (records_in(&connection, cohort, tier, class, current)? == 0).then_some(current)
+            }
         } else {
             None
         };

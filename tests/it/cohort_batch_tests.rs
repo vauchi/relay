@@ -138,6 +138,61 @@ fn an_empty_batch_names_the_next_non_empty_period() {
 
 // @internal
 #[test]
+fn an_empty_batch_does_not_reveal_an_unpublished_period() {
+    let store = store();
+    register(&store, 1);
+    let first = period_start(Tier::Fast, START);
+    write_notice(&store, 1, 0, 0xA1, first + 60).expect("stored");
+
+    let before_publication = store
+        .batch(COHORT, Tier::Fast, SizeClass::Notice, first, first + 61)
+        .expect("published empty batch");
+    assert_eq!(before_publication.next_non_empty, None);
+    let after_publication = store
+        .batch(COHORT, Tier::Fast, SizeClass::Notice, first, first + 120)
+        .expect("next period published");
+    assert_eq!(after_publication.next_non_empty, Some(first / 60 + 1));
+}
+
+// @internal
+#[test]
+fn an_empty_suffix_stops_at_the_current_empty_period() {
+    let store = store();
+    register(&store, 1);
+    let first = period_start(Tier::Fast, START);
+    let batch = store
+        .batch(COHORT, Tier::Fast, SizeClass::Notice, first - 60, first)
+        .expect("published empty batch");
+    assert_eq!(batch.records, 0);
+    assert_eq!(batch.next_non_empty, Some(first / 60));
+}
+
+// @internal
+#[test]
+fn a_retransmission_after_a_spill_is_acknowledged_without_another_record() {
+    let store = store();
+    register(&store, 1);
+    let first = period_start(Tier::Fast, START);
+    write_notice(&store, 1, 3, 0xD1, first).expect("stored");
+    write_notice(&store, 1, 3, 0xD2, first + 1).expect("stored next period");
+    assert_eq!(
+        write_notice(&store, 1, 3, 0xD1, first + 60),
+        Ok(Written::Again)
+    );
+    let third = store
+        .batch(
+            COHORT,
+            Tier::Fast,
+            SizeClass::Notice,
+            first + 120,
+            first + 180,
+        )
+        .expect("third period published");
+    assert_eq!(third.records, 0);
+}
+
+// @internal
+#[test]
 fn batches_expire_after_120_days() {
     let store = store();
     register(&store, 1);
