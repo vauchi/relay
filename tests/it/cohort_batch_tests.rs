@@ -133,7 +133,7 @@ fn an_empty_batch_names_the_next_non_empty_period() {
         .batch(COHORT, Tier::Fast, SizeClass::Content, first, after)
         .expect("published content batch");
     assert_eq!(content.records, 0);
-    assert_eq!(content.next_non_empty, None);
+    assert_eq!(content.next_non_empty, Some(after / 60));
 }
 
 // @internal
