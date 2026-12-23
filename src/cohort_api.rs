@@ -150,6 +150,7 @@ fn batch(store: &CohortStore, payload: Value, now: u64) -> Result<Value, Fault> 
     )?;
     Ok(json!({
         "status": "ok", "period": batch.period, "records": batch.records, "chunks": batch.chunks,
+        "next_non_empty": batch.next_non_empty,
     }))
 }
 

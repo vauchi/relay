@@ -166,6 +166,8 @@ pub struct Batch {
     pub period: u64,
     pub records: usize,
     pub chunks: usize,
+    /// The next period with records of this class, when this batch is empty.
+    pub next_non_empty: Option<u64>,
 }
 
 pub struct CohortStore {
@@ -337,6 +339,18 @@ impl CohortStore {
         let connection = self.connection.lock();
         self.published(period, length, now)?;
         let records = records_in(&connection, cohort, tier, class, period)?;
+        let next_non_empty = if records == 0 {
+            connection
+                .query_row(
+                    "SELECT MIN(period) FROM cohort_slots WHERE cohort = ?1 AND tier = ?2
+                     AND class = ?3 AND period > ?4",
+                    params![cohort, tier.code(), class.code(), to_sql(period)],
+                    |row| row.get::<_, Option<i64>>(0),
+                )?
+                .and_then(|next| u64::try_from(next).ok())
+        } else {
+            None
+        };
         Ok(Batch {
             cohort,
             tier,
@@ -344,6 +358,7 @@ impl CohortStore {
             period,
             records,
             chunks: (records * class.record_bytes()).div_ceil(CHUNK_BYTES),
+            next_non_empty,
         })
     }
 

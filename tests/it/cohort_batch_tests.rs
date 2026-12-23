@@ -108,6 +108,36 @@ fn a_batch_is_published_only_when_its_period_ends_and_takes_no_later_write() {
 
 // @internal
 #[test]
+fn an_empty_batch_names_the_next_non_empty_period() {
+    let store = store();
+    register(&store, 1);
+    let first = period_start(Tier::Fast, START);
+    let next = first + 3 * 60;
+    write_notice(&store, 1, 0, 0xA3, next).expect("stored");
+    let after = end_of_period(Tier::Fast, next);
+
+    for empty in [first, first + 60] {
+        let batch = store
+            .batch(COHORT, Tier::Fast, SizeClass::Notice, empty, after)
+            .expect("published empty batch");
+        assert_eq!(batch.records, 0);
+        assert_eq!(batch.next_non_empty, Some(next / 60));
+    }
+    let non_empty = store
+        .batch(COHORT, Tier::Fast, SizeClass::Notice, next, after)
+        .expect("published non-empty batch");
+    assert_eq!(non_empty.records, 1);
+    assert_eq!(non_empty.next_non_empty, None);
+
+    let content = store
+        .batch(COHORT, Tier::Fast, SizeClass::Content, first, after)
+        .expect("published content batch");
+    assert_eq!(content.records, 0);
+    assert_eq!(content.next_non_empty, None);
+}
+
+// @internal
+#[test]
 fn batches_expire_after_120_days() {
     let store = store();
     register(&store, 1);
