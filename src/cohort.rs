@@ -318,6 +318,8 @@ impl CohortStore {
                 }
                 Some((held, _)) if held == record => return Ok(Written::Again),
                 Some((_, true)) => return Err(Refused::SlotUsed),
+                // The next period has no distinct key once the signed
+                // SQLite index reaches its limit.
                 Some((_, false)) if offset == 1 => return Err(Refused::SlotUsed),
                 Some((_, false)) => {}
             }

@@ -324,6 +324,26 @@ fn a_second_write_at_the_time_limit_is_refused_without_overflowing() {
 
 // @internal
 #[test]
+fn a_second_write_at_the_sqlite_period_limit_is_refused_without_aliasing() {
+    let mut limits = CohortLimits::alpha();
+    limits.fast_period_seconds = 1;
+    let store = CohortStore::in_memory(limits).expect("one-second store");
+    register(&store, 1);
+    let at = i64::MAX as u64;
+    write_notice(&store, 1, 3, 0xD1, at).expect("stored");
+    assert_eq!(
+        write_notice(&store, 1, 3, 0xD2, at),
+        Err(Refused::SlotUsed),
+        "the next period has no distinct SQLite key"
+    );
+    let batch = store
+        .batch(COHORT, Tier::Fast, SizeClass::Notice, at, u64::MAX)
+        .expect("the original period remains readable");
+    assert_eq!(read_whole(&store, &batch, u64::MAX), vec![notice(0xD1)]);
+}
+
+// @internal
+#[test]
 fn a_background_write_also_moves_to_the_next_period_without_replacing() {
     let store = store();
     register(&store, 1);
