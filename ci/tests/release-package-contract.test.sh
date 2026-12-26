@@ -67,15 +67,15 @@ require_pattern \
     "$publish_job"
 require_pattern \
     "stable tag pipeline defines release:verify extending .release-verify" \
-    'extends: \[.*\.release-verify' \
+    '^[[:space:]]*extends: \[.*\.release-verify' \
     "$verify_job"
 require_pattern \
     "release:verify runs in lint stage before build/image jobs" \
-    'stage: lint' \
+    '^[[:space:]]*stage: lint$' \
     "$verify_job"
 require_pattern \
     "build:release depends on release:verify on stable tags" \
-    'job: release:verify' \
+    '^[[:space:]]*- job: release:verify$' \
     "$build_job"
 
 if [ "$failures" -ne 0 ]; then
