@@ -796,6 +796,17 @@ rc:security:audit:
   extends: [.rust-runner-readonly, .rc-security-audit]
 
 # ============================================================
+# Release Tag Verification (private#807)
+# ============================================================
+# Refuse stable tags whose commit is not on the default branch before any
+# release binary, container image, or registry promotion runs.
+
+release:verify:
+  extends: [.rust-runner-nocache, .release-verify]
+  stage: lint
+  needs: []
+
+# ============================================================
 # Build Stage
 # ============================================================
 
@@ -805,6 +816,8 @@ build:release:
   image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/rust:1.93.1-bullseye
   tags: [docker]
   needs:
+    - job: release:verify
+      optional: true
     - job: test:unit
       optional: true
     - job: lint:format

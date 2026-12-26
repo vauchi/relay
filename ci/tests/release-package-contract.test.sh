@@ -19,6 +19,7 @@ job_block() {
 build_job=$(job_block build:release)
 install_job=$(job_block test:install)
 publish_job=$(job_block publish:package:relay)
+verify_job=$(job_block release:verify)
 
 require_pattern() {
     description="$1"
@@ -64,6 +65,18 @@ require_pattern \
     "package publication consumes build:release" \
     'job: build:release' \
     "$publish_job"
+require_pattern \
+    "stable tag pipeline defines release:verify extending .release-verify" \
+    'extends: \[.*\.release-verify' \
+    "$verify_job"
+require_pattern \
+    "release:verify runs in lint stage before build/image jobs" \
+    'stage: lint' \
+    "$verify_job"
+require_pattern \
+    "build:release depends on release:verify on stable tags" \
+    'job: release:verify' \
+    "$build_job"
 
 if [ "$failures" -ne 0 ]; then
     exit 1
